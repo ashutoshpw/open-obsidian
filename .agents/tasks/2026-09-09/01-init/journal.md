@@ -2268,5 +2268,5 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 
 ## 2026-09-13T10:12:22Z — PC22–PC25 local evidence commit handoff
 
-- Committed the current-source PC22 Smart Connections, PC23 Recent Files, PC24 Tag Wrangler and PC25 Linter evidence, requirements references and durable state/journal update as `16c4965b9f779f965eff5a4654b7740370f83c40` (`[openobsidian P3.2 work] Capture current-source PC22 PC25 evidence`). Focused loaded-workflow tests (24/24), state/JSON validation, final audit, source-tree digest and diff checks pass.
+- Committed the current-source PC22 Smart Connections, PC23 Recent Files, PC24 Tag Wrangler and PC25 Linter evidence, requirements references and durable state/journal update as `16c4965e9faf3207a5d5d8c2d02608a525630978` (`[openobsidian P3.2 work] Capture current-source PC22 PC25 evidence`). Focused loaded-workflow tests (24/24), state/JSON validation, final audit, source-tree digest and diff checks pass.
 - The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work with the held local slices only after that run reaches a terminal state and the PC12 metadata follow-up is recorded.
