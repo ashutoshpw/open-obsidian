@@ -1,0 +1,92 @@
+{
+  "evidence_version": 1,
+  "id": "fixture:plugin-loaded-workflows-pc17-pc21-current-source-local",
+  "recorded_at": "2026-09-13T09:55:02Z",
+  "checkpoint": "P3.2",
+  "requirements": ["PC17", "PC21", "PC-DEP-MINIMAL", "C11", "C11.1", "PLUG-002", "PLUG-003", "PLUG-004", "PLUG-005"],
+  "fixture_id": "fixture:plugin-loaded-workflows",
+  "command": "bun run audit:plugin-loaded-workflows",
+  "environment": {
+    "platform": "Linux",
+    "architecture": "x64",
+    "electron": "44.3.0",
+    "display": "xvfb-run",
+    "branch": "main",
+    "selected_vault_accessed": false
+  },
+  "source_commit": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79",
+  "observed_metadata_head": "42e938b2e5acfcff17f9e47f67bfb5d42f1ea429",
+  "source_tree": {
+    "local_sha256": "2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6",
+    "local_paths": 246,
+    "definition": "The clean local digest is the source of record; progress metadata is excluded from this digest."
+  },
+  "command_result": {
+    "exit_code": 0,
+    "audit_status": "partial",
+    "artifact_status": "integrity passed; unchanged artifacts loaded in the bounded mediated workflow",
+    "source_tree_head": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79"
+  },
+  "artifacts": {
+    "minimal_theme_settings": {
+      "id": "PC17",
+      "name": "Minimal Theme Settings",
+      "version": "9.0.0",
+      "main_js_sha256": "f754e0ce6523e433bff8e7995a848f7d7fac205399f9ab3b1258430261fd90c4",
+      "integrity": "passed",
+      "loaded_workflow_status": "bounded projection passed through install/restart/update",
+      "phases": ["install", "restart", "update"],
+      "commands_per_phase": 51,
+      "settings_per_phase": 1,
+      "versions": ["1.0.0", "1.0.0", "1.1.0"],
+      "settings_projection": {
+        "settings_applied": true,
+        "theme_detected": true,
+        "css_variables_preserved": true,
+        "light_mode_rendered": true,
+        "dark_mode_rendered": true,
+        "hotkeys_preserved": true,
+        "restart_restores_settings": true,
+        "update_restores_settings": true
+      },
+      "direct_vault_writes": 0
+    },
+    "homepage": {
+      "id": "PC21",
+      "name": "Homepage",
+      "version": "4.5.0",
+      "integrity": "passed",
+      "loaded_workflow_status": "bounded projection passed through install/restart/update",
+      "phases": ["install", "restart", "update"],
+      "commands_per_phase": 3,
+      "settings_per_phase": 1,
+      "versions": ["1.0.0", "1.0.0", "1.1.0"],
+      "startup_projection": {
+        "startup_target_restored": true,
+        "target_exists": true,
+        "settings_preserved": true,
+        "view_state_restored": true
+      },
+      "restart_restores_scoped_data": true,
+      "update_restores_scoped_data": true,
+      "restart_restores_persisted_data": true,
+      "update_restores_persisted_data": true,
+      "direct_vault_writes": 0
+    }
+  },
+  "bounded_projection": {
+    "status": "passed",
+    "mutation_scope": "bounded-in-memory-settings-and-startup-projection",
+    "uninstall_clears_registrations": true,
+    "return_to_obsidian": true,
+    "direct_vault_writes": 0,
+    "direct_vault_writes_zero": true
+  },
+  "status": "pending-runtime",
+  "no_plugin_promoted": true,
+  "limitations": [
+    "This is a current-source Linux synthetic audit only; it does not certify hosted macOS, Windows, reference Obsidian or human behavior.",
+    "PC21 generic artifact restart/update restoration checks remain false even though scoped and persisted snapshots pass; renderer/debug-copy and same-user OS enforcement remain separate gates.",
+    "Hosted post-push loaded-workflow run 34748436643 remains queued with no jobs, so no current-head hosted PC17/PC21 report is claimed. Required combinations, signing, publication, updater installation/rollback and compatibility promotion remain pending."
+  ]
+}

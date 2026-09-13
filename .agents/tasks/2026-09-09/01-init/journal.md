@@ -2242,3 +2242,11 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 
 - Committed the current-source PC19 TaskNotes and PC20 Outliner evidence, requirements references and durable state/journal update as `6c9df257fd5ff51ada96955d92db4ee50b2efb6a` (`[openobsidian P3.2 work] Capture current-source PC19 PC20 evidence`). Focused loaded-workflow tests (24/24), state/JSON validation, final audit, source-tree digest and diff checks pass.
 - The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work with the held PC14/PC15 commits only after that run reaches a terminal state and the PC12 metadata follow-up is recorded.
+
+## 2026-09-13T09:55:02Z — P3.2 current-source PC17 Minimal Theme Settings and PC21 Homepage projections while hosted queue is pending
+
+- Ran `bun run audit:plugin-loaded-workflows` at source commit `d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79`; the local Linux audit exited `0`, retained source digest `2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6`, and loaded unchanged Minimal Theme Settings `9.0.0` and Homepage `4.5.0` in the bounded mediated workflow.
+- PC17 records 51 commands and one settings registration per install/restart/update phase, applied settings, Minimal/theme detection, CSS-token preservation, light/dark markers, hotkey retention and restart/update settings restoration with zero direct vault writes.
+- PC21 records three commands and one settings registration per phase, configured startup-target restoration, target existence, settings preservation, view-state restoration, scoped/persisted snapshots and zero direct vault writes; generic artifact restart/update restoration remains false.
+- These are current-source Linux synthetic projections only. Hosted post-push loaded-workflow run `34748436643` remains queued with no jobs, so no current-head hosted PC17/PC21 report or cross-platform certification is claimed; both remain pending-runtime and no plugin or compatibility row was promoted.
+- Next operation: retain the queued run, commit this paired PC17/PC21 evidence with the held local slices, then reconcile hosted current-head metadata once the external run reaches a terminal state.

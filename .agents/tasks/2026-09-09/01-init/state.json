@@ -21,7 +21,7 @@
   "branch": "main",
   "baseline_commit": "4bd4e9b79fa511a051f9a8c798a324a78bf991d6",
   "last_reconciled_head": "d5250e21414abd3286cfed6c5d867b197cf31f3f",
-  "updated_at": "2026-09-13T09:48:09Z",
+  "updated_at": "2026-09-13T09:55:02Z",
   "status": "active",
   "current_checkpoint": "P3.2",
   "next_action": "Continue the next dependency-ready P3.2 compatibility or recovery slice without promoting plugin or compatibility status; retain runtime, reference, same-user cross-platform, human, provider, signing, publication and updater limitations explicitly.",
@@ -880,7 +880,8 @@
         "Captured current-source Linux PC14 Editing Toolbar evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded toolbar rendering, selection, customization, source/live-preview/popout and install/restart/update projections pass with zero direct vault writes, while hosted current-head run 34748436643 remains queued and PC14 stays pending-runtime.",
         "Captured current-source Linux PC15 Omnisearch and Text Extractor evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded relevance, typo/phrase search, keyboard navigation, link insertion, refresh and PDF/image/document extraction projections pass across install/restart/update with zero direct vault writes, while hosted current-head run 34748436643 remains queued and PC15 stays pending-runtime.",
         "Captured current-source Linux PC19 TaskNotes evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded 36-command/four-view lifecycle, revision-aware task/Bases projection, scoped/persisted snapshots and zero direct vault writes pass across install/restart/update, while generic restoration, folding, hosted current-head, reference and compatibility gates remain pending.",
-        "Captured current-source Linux PC20 Outliner evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded hierarchy, move/indent/outdent, undo/redo, folding, scoped/persisted snapshots and zero direct vault writes pass across install/restart/update, while generic restoration, renderer/reference, hosted current-head and compatibility gates remain pending."
+        "Captured current-source Linux PC20 Outliner evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded hierarchy, move/indent/outdent, undo/redo, folding, scoped/persisted snapshots and zero direct vault writes pass across install/restart/update, while generic restoration, renderer/reference, hosted current-head and compatibility gates remain pending.",
+        "Captured current-source Linux PC17 Minimal Theme Settings and PC21 Homepage evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded 51-command settings/theme and three-command startup-target projections pass across install/restart/update with zero direct vault writes, while PC21 generic restoration, renderer/reference, hosted current-head and compatibility gates remain pending."
       ],
       "next_action": "Continue the next dependency-ready P3.2 compatibility or recovery slice without promoting plugin or compatibility status; retain runtime, reference, same-user cross-platform, human, provider, signing, publication and updater limitations explicitly.",
       "evidence": [
@@ -938,7 +939,8 @@
         ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc14-editing-toolbar-current-source-local.json",
         ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc15-omnisearch-current-source-local.json",
         ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc19-tasknotes-current-source-local.json",
-        ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc20-outliner-current-source-local.json"
+        ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc20-outliner-current-source-local.json",
+        ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc17-pc21-current-source-local.json"
       ],
       "commit_marker": "[openobsidian P3.2 work] Add bounded D15 workflows",
       "validated_source_tree": "2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6",
@@ -976,6 +978,7 @@
         "Current-source Linux PC15 Omnisearch and Text Extractor evidence passes the bounded search/extraction projection and D15 denial recovery with zero direct vault writes; hosted current-head run 34748436643 remains queued, so unchanged lifecycle, reference/provider, cross-platform, human and compatibility gates remain pending.",
         "Current-source Linux PC19 TaskNotes evidence passes the bounded revision-aware task/Bases projection and mediated lifecycle with zero direct vault writes; generic restoration/folding, hosted current-head, lossless-writer/reference, cross-platform, human and compatibility gates remain pending.",
         "Current-source Linux PC20 Outliner evidence passes the bounded editor hierarchy/undo/folding projection and mediated lifecycle with zero direct vault writes; generic restoration, renderer/CodeMirror/reference, hosted current-head, cross-platform, human and compatibility gates remain pending.",
+        "Current-source Linux PC17 Minimal Theme Settings and PC21 Homepage evidence passes bounded settings/theme and startup-target projections with zero direct vault writes; PC21 generic restoration, renderer/debug-copy, hosted current-head, cross-platform, human and compatibility gates remain pending.",
         "No hosted workflow was run for this local slice; the selected /home/ashutosh/Obsidian vault was not accessed, no credentials or provider/CLI endpoint was contacted, and no plugin or compatibility row was promoted.",
         "Hosted current-head PC04 Tasks reports reproduce 8.4.0 integrity and the bounded query/filter/group/create/complete projection with date/status/recurrence preservation, surgical source-note output and zero direct vault writes; the renderer matrix remains D15-denied at window.navigator, and reference/lossless-writer, same-user OS, human, signing, updater and compatibility promotion remain pending.",
         "Reconciled current-head hosted PC12 QuickAdd evidence at source commit d5250e2 with quality 34747540001, loaded-workflow 34747539956, renderer-matrix 34747539960 and unsigned preview desktop-build 34747540022 on Ubuntu, macOS and Windows; the bounded capture/template/generated-file/order/linked-script-denial projection passes while unchanged execution remains D15-denied, and no plugin or compatibility row was promoted."
