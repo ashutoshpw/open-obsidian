@@ -2212,3 +2212,8 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 - The bounded PC14 projection passes toolbar rendering, deterministic selection edits, customization persistence/restoration, source/live-preview/popout behavior and install/restart/update phases with zero direct vault writes; denial recovery clears registrations, leaves no active plugin and returns to Obsidian. Targeted `bun test tests/plugin-loaded-workflows.test.ts` passed 24/24 and `bun run validate:state` passed.
 - This is local synthetic evidence only. Hosted post-push loaded-workflow run `34748436643` remains queued with no jobs, so no hosted current-head PC14 or cross-platform certification is claimed; PC14 remains pending-runtime and no plugin or compatibility row was promoted.
 - Next operation: preserve the queued run, commit this independent local PC14 evidence without pushing over the queue, then resume hosted PC12/PC14 reconciliation and the next dependency-ready slice once the external run reaches a terminal state.
+
+## 2026-09-13T09:24:00Z — PC14 local evidence commit handoff
+
+- Committed the current-source PC14 local evidence, requirements reference and durable state/journal update as `9c80681b7539528bda23d13c68ea20e8f5510f38` (`[openobsidian P3.2 work] Capture current-source PC14 local evidence`). Normal state/JSON checks pass.
+- The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work only after that run reaches a terminal state and the PC12 metadata follow-up is recorded.
