@@ -1,0 +1,187 @@
+{
+  "evidence_version": 1,
+  "id": "fixture:plugin-d15-bounded-workflows-current-source-local",
+  "recorded_at": "2026-09-13T10:18:15Z",
+  "checkpoint": "P3.2",
+  "requirements": [
+    "GATE-002",
+    "C11",
+    "C11.1",
+    "PLUG-002",
+    "PLUG-003",
+    "PLUG-004",
+    "PLUG-005",
+    "PC13",
+    "PC16",
+    "PC18"
+  ],
+  "decision_id": "D15",
+  "command": "bun run audit:plugin-d15-bounded",
+  "environment": {
+    "platform": "Linux",
+    "architecture": "x64",
+    "kernel": "5.15.0-185-generic",
+    "node": "24.21.0",
+    "bun": "1.4.2",
+    "branch": "main",
+    "source_commit": "9fd20853c22e5511ec5b76d0bc406469aec66e43",
+    "selected_vault": "/home/ashutosh/Obsidian",
+    "selected_vault_accessed": false
+  },
+  "source_tree": {
+    "sha256": "2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6",
+    "paths": 246,
+    "definition": "The clean local digest is the source of record; progress metadata is excluded from this digest."
+  },
+  "fixture": {
+    "path": "fixtures/plugin-d15-bounded-workflows.json",
+    "id": "fixture:d15-bounded-workflows",
+    "automatic_writers_disabled_by_default": true,
+    "safe_alternatives_attempted": [
+      "mediated vault read",
+      "preview broker",
+      "workflow disabled"
+    ]
+  },
+  "bounded_projections": {
+    "status": "passed",
+    "runtime_disposition": "pending-runtime",
+    "passed_count": 3,
+    "direct_vault_writes": 0,
+    "unsupported_security_count": 0,
+    "no_plugin_promoted": true,
+    "workflows": [
+      {
+        "artifact_id": "PC13",
+        "workflow_id": "workflow:pc13",
+        "status": "passed",
+        "mutation_scope": "bounded-in-memory-claudian-projection",
+        "denied_capability": "process.spawn",
+        "selected_context_paths": ["Notes/Context.md"],
+        "selected_context_visible": true,
+        "excluded_context_paths": ["Private/Secret.md"],
+        "cli_discovery": {
+          "configured": false,
+          "discovered": [],
+          "status": "unavailable",
+          "process_spawn_denied": true
+        },
+        "session": {
+          "opened": false,
+          "stream": "not-started",
+          "cancellation": "recoverable",
+          "recoverable_state": true,
+          "history_preserved": true
+        },
+        "tool_approval": {
+          "required_before_dispatch": true,
+          "tool_dispatches": 0,
+          "approval_bypass": false
+        },
+        "file_change": {
+          "path": "Notes/Generated.md",
+          "status": "staged-for-review",
+          "preview_required": true,
+          "applied": false
+        },
+        "provider_contacted": false,
+        "direct_vault_writes": 0
+      },
+      {
+        "artifact_id": "PC16",
+        "workflow_id": "workflow:pc16",
+        "status": "passed",
+        "mutation_scope": "bounded-in-memory-copilot-projection",
+        "denied_capability": "filesystem.direct",
+        "selected_context_paths": ["Notes/Selected.md"],
+        "selected_context_visible": true,
+        "excluded_context_paths": ["Private/Secret.md"],
+        "provider": {
+          "configured": false,
+          "status": "unavailable",
+          "failure_readable": true,
+          "credentials_exposed": false,
+          "network_contacted": false
+        },
+        "history": {
+          "preserved": true,
+          "turns": 1
+        },
+        "cancellation": {
+          "status": "recoverable",
+          "additional_work_stopped": true
+        },
+        "file_change": {
+          "path": "Notes/Reviewed.md",
+          "status": "staged-for-review",
+          "preview_required": true,
+          "applied": false
+        },
+        "direct_vault_writes": 0
+      },
+      {
+        "artifact_id": "PC18",
+        "workflow_id": "workflow:pc18",
+        "status": "passed",
+        "mutation_scope": "bounded-in-memory-importer-projection",
+        "denied_capability": "network.request",
+        "selected_context_paths": [],
+        "selected_context_visible": false,
+        "source_bytes_preserved": true,
+        "attachment_link_mapping_recorded": true,
+        "mappings": [
+          {
+            "source_path": "Export/Note.md",
+            "destination_path": "Notes/Imported.md",
+            "kind": "note",
+            "link_targets": ["Attachments/image.png"],
+            "collision": false,
+            "disposition": "preview-only"
+          },
+          {
+            "source_path": "Export/Existing.md",
+            "destination_path": "Notes/Existing.md",
+            "kind": "note",
+            "link_targets": [],
+            "collision": true,
+            "disposition": "review-required"
+          },
+          {
+            "source_path": "Export/image.png",
+            "destination_path": "Attachments/image.png",
+            "kind": "attachment",
+            "link_targets": [],
+            "collision": false,
+            "disposition": "preview-only"
+          }
+        ],
+        "collision_policy": "review-required-before-apply",
+        "collision_policy_explicit": true,
+        "unrelated_paths": ["Notes/Untouched.md", "Attachments/keep.png"],
+        "unrelated_notes_preserved": true,
+        "network_request_denied": true,
+        "imported_files_projected": 3,
+        "direct_vault_writes": 0
+      }
+    ]
+  },
+  "validation": {
+    "exit_code": 0,
+    "checks": [
+      "bun run audit:plugin-d15-bounded",
+      "bun run validate:plugin-d15",
+      "bun test tests/plugin-d15-workflow.test.ts",
+      "bun run validate:state",
+      "bun run audit:source-tree",
+      "git diff --check"
+    ],
+    "result": "3 bounded workflows passed; all runtime dispositions pending-runtime; zero direct vault writes"
+  },
+  "status": "partial",
+  "limitations": [
+    "This is a current-source Linux synthetic projection with automatic writers disabled; unchanged PC13, PC16 and PC18 code was not executed for these workflow paths.",
+    "No configured CLI or provider credentials were read, no network or process was contacted, and the selected personal vault was not accessed or modified.",
+    "Reference Obsidian behavior, unchanged artifact lifecycle, same-user macOS/Windows enforcement, human validation, signing, publication, updater and compatibility promotion remain pending.",
+    "No plugin or compatibility row was promoted and no unsupported-security exception was classified."
+  ]
+}
