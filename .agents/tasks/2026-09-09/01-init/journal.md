@@ -2265,6 +2265,11 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 - These are current-source Linux synthetic D15 projections with automatic writers disabled; unchanged artifact execution is not claimed. Hosted post-push run `34748436643` remains queued with no jobs, so all three remain pending-runtime and no plugin or compatibility row was promoted.
 - Next operation: validate and commit this independent D15 evidence slice without pushing over the queued run, then continue polling the same hosted run before reconciling and pushing held commits.
 
+## 2026-09-13T10:21:22Z — PC13/PC16/PC18 D15 evidence commit handoff
+
+- Committed the current-source PC13 Claudian, PC16 Copilot and PC18 Importer D15 bounded evidence, requirements references and durable state/journal update as `f8db43f8a076f89cc4996374d263071b31c72acb` (`[openobsidian P3.2 work] Capture current-source PC13 PC16 PC18 D15 evidence`). D15 validation, focused tests (2/2), state validation, final audit, source-tree digest and diff checks pass.
+- The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work with the held local slices only after that run reaches a terminal state and reconcile the resulting metadata-head workflows before any promotion.
+
 ## 2026-09-13T10:10:46Z — P3.2 current-source PC22–PC25 projections while hosted queue is pending
 
 - Ran `bun run audit:plugin-loaded-workflows` at source commit `d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79`; the local Linux audit exited `0`, retained source digest `2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6`, and recorded the combined current-source evidence in `.agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc22-pc25-current-source-local.json`.
