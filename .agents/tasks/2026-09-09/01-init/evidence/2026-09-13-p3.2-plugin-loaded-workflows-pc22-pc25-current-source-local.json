@@ -1,0 +1,163 @@
+{
+  "evidence_version": 1,
+  "id": "fixture:plugin-loaded-workflows-pc22-pc25-current-source-local",
+  "recorded_at": "2026-09-13T10:00:43Z",
+  "checkpoint": "P3.2",
+  "requirements": ["PC22", "PC23", "PC24", "PC25", "C11", "C11.1", "PLUG-002", "PLUG-003", "PLUG-004", "PLUG-005"],
+  "fixture_id": "fixture:plugin-loaded-workflows",
+  "command": "bun run audit:plugin-loaded-workflows",
+  "environment": {
+    "platform": "Linux",
+    "architecture": "x64",
+    "electron": "44.3.0",
+    "display": "xvfb-run",
+    "branch": "main",
+    "selected_vault_accessed": false
+  },
+  "source_commit": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79",
+  "observed_metadata_head": "ee67b30e59992e69b4d5c484659ea00006487f5e",
+  "source_tree": {
+    "local_sha256": "2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6",
+    "local_paths": 246,
+    "definition": "The clean local digest is the source of record; progress metadata is excluded from this digest."
+  },
+  "command_result": {
+    "exit_code": 0,
+    "audit_status": "partial",
+    "artifact_status": "integrity passed; bounded projections recorded; PC25 retains D15 dom.privileged denial",
+    "source_tree_head": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79"
+  },
+  "artifacts": {
+    "smart_connections": {
+      "id": "PC22",
+      "name": "Smart Connections",
+      "version": "4.7.2",
+      "main_js_sha256": "f5b1e045e9427a7b7ffc43cd46ba7e0b9223adcc856037d4e0571dc7a9c08083",
+      "integrity": "passed",
+      "phases": ["install", "restart", "update"],
+      "commands_per_phase": 3,
+      "views_per_phase": 3,
+      "settings_per_phase": 1,
+      "projection": {
+        "local_model_provenance_verified": true,
+        "model_provider": "transformers",
+        "model_key": "TaylorAI/bge-micro-v2",
+        "indexed_paths_match": true,
+        "excluded_paths_match": true,
+        "exclusions_enforced": true,
+        "remote_fallback_disabled": true,
+        "remote_fallback_not_used": true,
+        "import_queue_disabled": true,
+        "embed_queue_disabled": true,
+        "bounded_scope": true,
+        "direct_vault_writes": 0
+      },
+      "generic_persistence": {
+        "restart_restores_data": true,
+        "update_restores_data": true,
+        "restart_restores_scoped_data": false,
+        "update_restores_scoped_data": false,
+        "restart_restores_persisted_data": false,
+        "update_restores_persisted_data": false
+      }
+    },
+    "recent_files": {
+      "id": "PC23",
+      "name": "Recent Files",
+      "version": "1.7.10",
+      "main_js_sha256": "9a85d22a342d6bc8cfcbfe89a8ed04cdfdb444c370a220b008e4423f1fd37dc8",
+      "integrity": "passed",
+      "phases": ["install", "restart", "update"],
+      "commands_per_phase": 1,
+      "views_per_phase": 1,
+      "settings_per_phase": 1,
+      "projection": {
+        "stale_entries_removed": true,
+        "rename_entry_updated": true,
+        "delete_entry_removed": true,
+        "retained_entry_preserved": true,
+        "order_preserved": true,
+        "max_length_preserved": true,
+        "direct_vault_writes": 0
+      },
+      "generic_persistence": {
+        "restart_restores_data": false,
+        "update_restores_data": false,
+        "restart_restores_scoped_data": true,
+        "update_restores_scoped_data": true,
+        "restart_restores_persisted_data": true,
+        "update_restores_persisted_data": true
+      }
+    },
+    "tag_wrangler": {
+      "id": "PC24",
+      "name": "Tag Wrangler",
+      "version": "0.6.5",
+      "main_js_sha256": "f390bf135135033cb2b8485438af42efb993ddd93255ac0836016e112ee9ab20",
+      "integrity": "passed",
+      "phases": ["install", "restart", "update"],
+      "registered_events_per_phase": 3,
+      "projection": {
+        "bounded_editor_mutation": true,
+        "source_tag": "project/open",
+        "target_tag": "archive/open",
+        "rename_scoped": true,
+        "merge_deterministic": true,
+        "hierarchical_occurrences_preserved": true,
+        "unrelated_properties_preserved": true,
+        "unrelated_text_preserved": true,
+        "undo_restores_prior_bytes": true,
+        "redo_restores_command_bytes": true,
+        "plugin_rename_callback_not_invoked": true,
+        "direct_vault_writes": 0
+      },
+      "generic_persistence": {
+        "restart_restores_data": true,
+        "update_restores_data": true,
+        "restart_restores_scoped_data": false,
+        "update_restores_scoped_data": false,
+        "restart_restores_persisted_data": false,
+        "update_restores_persisted_data": false
+      }
+    },
+    "linter": {
+      "id": "PC25",
+      "name": "Linter",
+      "version": "1.32.0",
+      "main_js_bytes": 902746,
+      "main_js_sha256": "1b4f44bf929024cf78dd5e60a655f7cffdf7ff49f8f55695a01591f8f69e3416",
+      "integrity": "passed",
+      "denied_capabilities": ["dom.privileged"],
+      "denial_boundary": "window.navigator",
+      "phases": ["install", "restart", "update"],
+      "commands_per_phase": 1,
+      "projection": {
+        "first_open_noop": true,
+        "explicit_command_configured": true,
+        "explicit_output_match": true,
+        "configured_yaml_output_match": true,
+        "configured_markdown_output_match": true,
+        "lint_on_save_matches": true,
+        "only_expected_target_affected": true,
+        "direct_vault_writes": 0
+      },
+      "cleanup_after_each_phase": true,
+      "uninstall_clears_registrations": true,
+      "return_to_obsidian": true
+    }
+  },
+  "bounded_projection": {
+    "status": "passed",
+    "mutation_scope": "bounded-in-memory-smart-connections/recent-files/tag/linter-projections",
+    "direct_vault_writes": 0,
+    "direct_vault_writes_zero": true,
+    "no_plugin_promoted": true
+  },
+  "status": "pending-runtime",
+  "limitations": [
+    "This is a current-source Linux synthetic audit only; it does not certify hosted macOS, Windows, reference Obsidian, provider-backed behavior or human input.",
+    "PC22 and PC24 generic scoped/persisted restoration checks remain false; PC23 generic restoration remains false despite scoped/persisted checks passing.",
+    "PC25 unchanged execution retains D15 dom.privileged denial at window.navigator; its bounded Linter projection passes but does not certify unchanged renderer behavior.",
+    "Hosted post-push loaded-workflow run 34748436643 remains queued with no jobs, so no current-head hosted PC22-PC25 report is claimed. Signing, publication, updater installation/rollback, required combinations and compatibility promotion remain pending."
+  ]
+}
