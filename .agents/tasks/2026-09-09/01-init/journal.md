@@ -2250,3 +2250,8 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 - PC21 records three commands and one settings registration per phase, configured startup-target restoration, target existence, settings preservation, view-state restoration, scoped/persisted snapshots and zero direct vault writes; generic artifact restart/update restoration remains false.
 - These are current-source Linux synthetic projections only. Hosted post-push loaded-workflow run `34748436643` remains queued with no jobs, so no current-head hosted PC17/PC21 report or cross-platform certification is claimed; both remain pending-runtime and no plugin or compatibility row was promoted.
 - Next operation: retain the queued run, commit this paired PC17/PC21 evidence with the held local slices, then reconcile hosted current-head metadata once the external run reaches a terminal state.
+
+## 2026-09-13T10:00:00Z — PC17/PC21 local evidence commit handoff
+
+- Committed the current-source PC17 Minimal Theme Settings and PC21 Homepage evidence, requirements references and durable state/journal update as `48a484f06ef7fc64efa440bdfaa868e19fe742e0` (`[openobsidian P3.2 work] Capture current-source PC17 PC21 evidence`). Focused loaded-workflow tests (24/24), state/JSON validation, final audit, source-tree digest and diff checks pass.
+- The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work with the held local slices only after that run reaches a terminal state and the PC12 metadata follow-up is recorded.
