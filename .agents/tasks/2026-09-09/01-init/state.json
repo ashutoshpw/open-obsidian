@@ -21,7 +21,7 @@
   "branch": "main",
   "baseline_commit": "4bd4e9b79fa511a051f9a8c798a324a78bf991d6",
   "last_reconciled_head": "d5250e21414abd3286cfed6c5d867b197cf31f3f",
-  "updated_at": "2026-09-13T09:21:29Z",
+  "updated_at": "2026-09-13T09:30:36Z",
   "status": "active",
   "current_checkpoint": "P3.2",
   "next_action": "Continue the next dependency-ready P3.2 compatibility or recovery slice without promoting plugin or compatibility status; retain runtime, reference, same-user cross-platform, human, provider, signing, publication and updater limitations explicitly.",
@@ -877,7 +877,8 @@
         "Reconciled current-head hosted PC09 Kanban evidence at source commit c51e98f with quality 34743378403, loaded-workflow 34743378410, renderer-matrix 34743378395 and unsigned preview desktop-build 34743378455 on Ubuntu, macOS and Windows; the bounded board projection passes while unchanged execution remains D15-denied, and no plugin or compatibility row was promoted.",
         "Reconciled current-head hosted PC10 Remotely Save evidence at source commit 02b13f3 with quality 34745898861, loaded-workflow 34745898865, renderer-matrix 34745898881 and unsigned preview desktop-build 34745898879 on Ubuntu, macOS and Windows; the bounded backend/configuration, sync-plan, transfer-recovery, rename/delete, encryption-metadata and protected-conflict projection passes while unchanged execution remains D15-denied, and no plugin or compatibility row was promoted.",
         "Reconciled current-head hosted PC11 Iconize evidence at source commit adc467f with quality 34746836188, loaded-workflow 34746836190, renderer-matrix 34746836292 and unsigned preview desktop-build 34746836253 on Ubuntu, macOS and Windows; the bounded file/folder assignment, rename, configured-rule, asset, sidebar/tab and restoration projection passes while unchanged execution remains D15-denied, and no plugin or compatibility row was promoted.",
-        "Captured current-source Linux PC14 Editing Toolbar evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded toolbar rendering, selection, customization, source/live-preview/popout and install/restart/update projections pass with zero direct vault writes, while hosted current-head run 34748436643 remains queued and PC14 stays pending-runtime."
+        "Captured current-source Linux PC14 Editing Toolbar evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded toolbar rendering, selection, customization, source/live-preview/popout and install/restart/update projections pass with zero direct vault writes, while hosted current-head run 34748436643 remains queued and PC14 stays pending-runtime.",
+        "Captured current-source Linux PC15 Omnisearch and Text Extractor evidence at source commit d0ad51c with local audit exit 0 and source digest 2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6; bounded relevance, typo/phrase search, keyboard navigation, link insertion, refresh and PDF/image/document extraction projections pass across install/restart/update with zero direct vault writes, while hosted current-head run 34748436643 remains queued and PC15 stays pending-runtime."
       ],
       "next_action": "Continue the next dependency-ready P3.2 compatibility or recovery slice without promoting plugin or compatibility status; retain runtime, reference, same-user cross-platform, human, provider, signing, publication and updater limitations explicitly.",
       "evidence": [
@@ -932,7 +933,8 @@
         ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc10-remotely-save-current-head-ci.json",
         ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc11-iconize-current-head-ci.json",
         ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-required-combinations-recovery-ci.json",
-        ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc14-editing-toolbar-current-source-local.json"
+        ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc14-editing-toolbar-current-source-local.json",
+        ".agents/tasks/2026-09-09/01-init/evidence/2026-09-13-p3.2-plugin-loaded-workflows-pc15-omnisearch-current-source-local.json"
       ],
       "commit_marker": "[openobsidian P3.2 work] Add bounded D15 workflows",
       "validated_source_tree": "2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6",
@@ -967,6 +969,7 @@
         "The four required loaded-workflow combination recovery probes pass only in the bounded synthetic renderer with automatic writers disabled; stock Obsidian scheduling, reference behavior, unchanged lifecycle certification and compatibility promotion remain pending.",
         "Hosted source workspaces contain one transient redirected-output path and macOS/Windows reports retain the leading Electron download line; desktop previews are unsigned because RELEASE_SIGNING_CONFIGURED=false, and same-user OS, human/provider, publication and updater gates remain pending.",
         "The bounded PC13/PC16/PC18 projections pass only in memory with automatic writers disabled; unchanged artifacts, configured CLI/provider access, reference behavior, same-user macOS/Windows enforcement, human validation, signing, publication, updater and compatibility promotion remain pending.",
+        "Current-source Linux PC15 Omnisearch and Text Extractor evidence passes the bounded search/extraction projection and D15 denial recovery with zero direct vault writes; hosted current-head run 34748436643 remains queued, so unchanged lifecycle, reference/provider, cross-platform, human and compatibility gates remain pending.",
         "No hosted workflow was run for this local slice; the selected /home/ashutosh/Obsidian vault was not accessed, no credentials or provider/CLI endpoint was contacted, and no plugin or compatibility row was promoted.",
         "Hosted current-head PC04 Tasks reports reproduce 8.4.0 integrity and the bounded query/filter/group/create/complete projection with date/status/recurrence preservation, surgical source-note output and zero direct vault writes; the renderer matrix remains D15-denied at window.navigator, and reference/lossless-writer, same-user OS, human, signing, updater and compatibility promotion remain pending.",
         "Reconciled current-head hosted PC12 QuickAdd evidence at source commit d5250e2 with quality 34747540001, loaded-workflow 34747539956, renderer-matrix 34747539960 and unsigned preview desktop-build 34747540022 on Ubuntu, macOS and Windows; the bounded capture/template/generated-file/order/linked-script-denial projection passes while unchanged execution remains D15-denied, and no plugin or compatibility row was promoted."

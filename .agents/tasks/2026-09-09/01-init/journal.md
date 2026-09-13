@@ -2217,3 +2217,10 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 
 - Committed the current-source PC14 local evidence, requirements reference and durable state/journal update as `9c80681b7539528bda23d13c68ea20e8f5510f38` (`[openobsidian P3.2 work] Capture current-source PC14 local evidence`). Normal state/JSON checks pass.
 - The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work only after that run reaches a terminal state and the PC12 metadata follow-up is recorded.
+
+## 2026-09-13T09:30:36Z — P3.2 current-source PC15 Omnisearch/Text Extractor projection while hosted queue is pending
+
+- Ran `bun run audit:plugin-loaded-workflows` at source commit `d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79`; the local Linux audit exited `0`, retained source digest `2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6`, and reproduced unchanged Omnisearch `1.31.0` integrity with D15 denial at `window.__svelte`.
+- The bounded PC15 projection passes relevance-ordered exact search, typo tolerance, phrase search, keyboard navigation, link insertion, index refresh and Text Extractor `0.7.0` PDF/image/document pairing across install/restart/update; source and unrelated content are preserved and direct vault writes remain zero. D15 denial recovery clears registrations, leaves no active plugin and returns to Obsidian.
+- This is local synthetic evidence only. Hosted post-push loaded-workflow run `34748436643` remains queued with no jobs, so no hosted current-head PC15 or cross-platform certification is claimed; PC15 remains pending-runtime and no plugin or compatibility row was promoted.
+- Next operation: retain the queued run, commit this independent local PC15 evidence with the held PC14 commits, then resume hosted PC12/PC14/PC15 reconciliation once the external run reaches a terminal state.

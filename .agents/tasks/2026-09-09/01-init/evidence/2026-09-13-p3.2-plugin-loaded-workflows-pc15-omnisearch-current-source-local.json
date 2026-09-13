@@ -1,0 +1,92 @@
+{
+  "evidence_version": 1,
+  "id": "fixture:plugin-loaded-workflows-pc15-omnisearch-current-source-local",
+  "recorded_at": "2026-09-13T09:30:36Z",
+  "checkpoint": "P3.2",
+  "requirements": ["PC15", "PC-DEP-TEXT-EXTRACTOR", "C11", "C11.1", "PLUG-002", "PLUG-003", "PLUG-004", "PLUG-005"],
+  "fixture_id": "fixture:plugin-loaded-workflows",
+  "command": "bun run audit:plugin-loaded-workflows",
+  "environment": {
+    "platform": "Linux",
+    "architecture": "x64",
+    "electron": "44.3.0",
+    "display": "xvfb-run",
+    "branch": "main",
+    "selected_vault_accessed": false
+  },
+  "source_commit": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79",
+  "source_tree": {
+    "local_sha256": "2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6",
+    "local_paths": 246,
+    "definition": "The clean local digest is the source of record; progress metadata is excluded from this digest."
+  },
+  "command_result": {
+    "exit_code": 0,
+    "audit_status": "partial",
+    "artifact_status": "integrity passed; unchanged execution D15-denied",
+    "source_tree_head": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79"
+  },
+  "artifacts": {
+    "omnisearch": {
+      "id": "PC15",
+      "name": "Omnisearch",
+      "version": "1.31.0",
+      "main_js_bytes": 718803,
+      "main_js_sha256": "9f2456705d0840f3cccf62a8e99a6fdaf8901939936e44d4dd27fc6b2d522f31",
+      "integrity": "passed",
+      "unchanged_execution": {
+        "status": "denied",
+        "capability": "dom.privileged",
+        "path": "window.__svelte",
+        "runtime_disposition": "pending-runtime"
+      }
+    },
+    "text_extractor": {
+      "id": "PC-DEP-TEXT-EXTRACTOR",
+      "name": "Text Extractor",
+      "version": "0.7.0",
+      "main_js_bytes": 3037705,
+      "main_js_sha256": "1eec6b986b64717434ce5acec3e7470bc08aafb649aca5f0d33c7ccc720d5eef",
+      "manifest_json_sha256": "ff57053e0491b20f0c5d9becc0600c378d341a00f1fffa6efcb8b0006d2122b3",
+      "integrity": "passed"
+    }
+  },
+  "bounded_projection": {
+    "status": "passed",
+    "mutation_scope": "bounded-in-memory-omnisearch-projection",
+    "phases": ["install", "restart", "update"],
+    "relevance_ordered": true,
+    "exact_search_results_match": true,
+    "typo_tolerant": true,
+    "phrase_search_match": true,
+    "keyboard_navigation_match": true,
+    "selected_path": "Assets/Guide.pdf",
+    "link_insertion_match": true,
+    "index_refresh_detected": true,
+    "text_extractor_dependency_configured": true,
+    "text_extractor_dependency_verified": true,
+    "text_extractor_paths_match": true,
+    "extracted_paths": ["Assets/Guide.pdf", "Assets/Diagram.png", "Docs/Manual.docx"],
+    "source_preserved": true,
+    "unrelated_file_preserved": true,
+    "direct_vault_writes": 0,
+    "direct_vault_writes_zero": true
+  },
+  "denial_recovery": {
+    "status": "passed",
+    "registrations_cleared": true,
+    "remaining_registrations": 0,
+    "active_plugin_after_recovery": false,
+    "return_to_obsidian": true,
+    "direct_vault_writes": 0,
+    "artifact_execution_after_denial": "not-executed",
+    "persistence_writes": 0
+  },
+  "status": "pending-runtime",
+  "no_plugin_promoted": true,
+  "limitations": [
+    "This is a current-source Linux synthetic audit only; it does not certify hosted macOS, Windows or unchanged-artifact lifecycle behavior.",
+    "Hosted post-push loaded-workflow run 34748436643 remains queued with no jobs, so no current-head hosted PC15 report is claimed.",
+    "Reference Obsidian search behavior, provider-backed extraction, same-user macOS/Windows enforcement, human validation, signing, publication, updater installation/rollback and compatibility promotion remain pending."
+  ]
+}
