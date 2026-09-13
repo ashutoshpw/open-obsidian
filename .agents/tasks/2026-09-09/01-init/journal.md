@@ -2265,3 +2265,8 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 - PC25 Linter `1.32.0` records first-open no-op, explicit lint, lint-on-save and configured YAML/Markdown output with zero vault writes; unchanged execution retains D15 `dom.privileged` denial at `window.navigator`, while cleanup/uninstall/return-to-Obsidian checks pass.
 - These are current-source Linux synthetic projections only. Hosted post-push loaded-workflow run `34748436643` remains queued with no jobs, so no current-head hosted PC22–PC25 report or cross-platform certification is claimed; all four remain pending-runtime and no plugin or compatibility row was promoted.
 - Next operation: commit this PC22–PC25 evidence and durable traceability update without pushing over the queued run, then add the separate journal handoff and reconcile hosted current-head metadata only after the external run reaches a terminal state.
+
+## 2026-09-13T10:12:22Z — PC22–PC25 local evidence commit handoff
+
+- Committed the current-source PC22 Smart Connections, PC23 Recent Files, PC24 Tag Wrangler and PC25 Linter evidence, requirements references and durable state/journal update as `16c4965b9f779f965eff5a4654b7740370f83c40` (`[openobsidian P3.2 work] Capture current-source PC22 PC25 evidence`). Focused loaded-workflow tests (24/24), state/JSON validation, final audit, source-tree digest and diff checks pass.
+- The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work with the held local slices only after that run reaches a terminal state and the PC12 metadata follow-up is recorded.
