@@ -2224,3 +2224,8 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 - The bounded PC15 projection passes relevance-ordered exact search, typo tolerance, phrase search, keyboard navigation, link insertion, index refresh and Text Extractor `0.7.0` PDF/image/document pairing across install/restart/update; source and unrelated content are preserved and direct vault writes remain zero. D15 denial recovery clears registrations, leaves no active plugin and returns to Obsidian.
 - This is local synthetic evidence only. Hosted post-push loaded-workflow run `34748436643` remains queued with no jobs, so no hosted current-head PC15 or cross-platform certification is claimed; PC15 remains pending-runtime and no plugin or compatibility row was promoted.
 - Next operation: retain the queued run, commit this independent local PC15 evidence with the held PC14 commits, then resume hosted PC12/PC14/PC15 reconciliation once the external run reaches a terminal state.
+
+## 2026-09-13T09:36:00Z — PC15 local evidence commit handoff
+
+- Committed the current-source PC15 Omnisearch/Text Extractor evidence, requirements reference and durable state/journal update as `591a6518b700b9840378bb77b4fa2b6a5430e22a` (`[openobsidian P3.2 work] Capture current-source PC15 local evidence`). Focused loaded-workflow tests (24/24), state/JSON validation, final audit and source-tree digest checks pass.
+- The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work together with the held PC14 commits only after that run reaches a terminal state and the PC12 metadata follow-up is recorded.
