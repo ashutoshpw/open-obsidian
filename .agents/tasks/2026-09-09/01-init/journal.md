@@ -2229,3 +2229,11 @@ This file is append-only. Entries use UTC timestamps and describe the exact hand
 
 - Committed the current-source PC15 Omnisearch/Text Extractor evidence, requirements reference and durable state/journal update as `591a6518b700b9840378bb77b4fa2b6a5430e22a` (`[openobsidian P3.2 work] Capture current-source PC15 local evidence`). Focused loaded-workflow tests (24/24), state/JSON validation, final audit and source-tree digest checks pass.
 - The commit remains local and intentionally unpushed: `origin/main` is still `d0ad51c`, preserving hosted loaded-workflow run `34748436643` without triggering concurrency cancellation. Push this work together with the held PC14 commits only after that run reaches a terminal state and the PC12 metadata follow-up is recorded.
+
+## 2026-09-13T09:48:09Z — P3.2 current-source PC19 TaskNotes and PC20 Outliner projections while hosted queue is pending
+
+- Ran `bun run audit:plugin-loaded-workflows` at source commit `d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79`; the local Linux audit exited `0`, retained source digest `2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6`, and loaded unchanged TaskNotes `4.12.5` and Outliner `4.10.2` in the bounded mediated workflow.
+- PC19 records 36 command callbacks, four detached views, settings display, revision-matched/stale-revision-rejected task and Bases projection, scoped/persisted snapshots and zero direct vault writes across install/restart/update. Generic restoration checks remain false and editor folding remains false in this TaskNotes path.
+- PC20 records seven editor commands, hierarchy move/indent/outdent, undo/redo, folding, scoped/persisted snapshots and zero direct vault writes across install/restart/update. Generic restoration checks remain false; renderer and CodeMirror/reference behavior remain separate gates.
+- These are current-source Linux synthetic projections only. Hosted post-push loaded-workflow run `34748436643` remains queued with no jobs, so no current-head hosted PC19/PC20 report or cross-platform certification is claimed; both plugins remain pending-runtime and no plugin or compatibility row was promoted.
+- Next operation: retain the queued run, commit this independent PC19/PC20 evidence with the held local PC14/PC15 commits, then reconcile hosted current-head metadata once the external run reaches a terminal state.

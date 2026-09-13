@@ -1,0 +1,74 @@
+{
+  "evidence_version": 1,
+  "id": "fixture:plugin-loaded-workflows-pc20-outliner-current-source-local",
+  "recorded_at": "2026-09-13T09:48:09Z",
+  "checkpoint": "P3.2",
+  "requirements": ["PC20", "C11", "C11.1", "PLUG-002", "PLUG-003", "PLUG-004", "PLUG-005"],
+  "fixture_id": "fixture:plugin-loaded-workflows",
+  "command": "bun run audit:plugin-loaded-workflows",
+  "environment": {
+    "platform": "Linux",
+    "architecture": "x64",
+    "electron": "44.3.0",
+    "display": "xvfb-run",
+    "branch": "main",
+    "selected_vault_accessed": false
+  },
+  "source_commit": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79",
+  "observed_metadata_head": "09b46b1a17e070c9ee3ade46308774421caad3d0",
+  "source_tree": {
+    "local_sha256": "2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6",
+    "local_paths": 246,
+    "definition": "The clean local digest is the source of record; progress metadata is excluded from this digest."
+  },
+  "command_result": {
+    "exit_code": 0,
+    "audit_status": "partial",
+    "artifact_status": "integrity passed; unchanged artifact loaded in the bounded mediated workflow",
+    "source_tree_head": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79"
+  },
+  "artifact": {
+    "id": "PC20",
+    "name": "Outliner",
+    "version": "4.10.2",
+    "main_js_bytes": 475201,
+    "main_js_sha256": "3d5bc634d3045ead4df9747d07ab51f16d9722f4601f9fee27e0c7fe9828fb33",
+    "manifest_json_bytes": 286,
+    "manifest_json_sha256": "277a8887eb959cc7a4ae047608421153b359bdf451c2d66caab91c35ca98b93f",
+    "styles_css_bytes": 2169,
+    "styles_css_sha256": "7922a264883894e69f22c37f549744f7d46d1de926fc802aa4e94c75cd2fbceb",
+    "integrity": "passed",
+    "unchanged_main_js": true,
+    "loaded_workflow_status": "bounded projection passed through install/restart/update",
+    "denied_capabilities": []
+  },
+  "bounded_projection": {
+    "status": "passed",
+    "mutation_scope": "bounded-in-memory-outliner-editor-projection",
+    "phases": ["install", "restart", "update"],
+    "commands_per_phase": 7,
+    "settings_displayed_per_phase": true,
+    "editor_callbacks": true,
+    "editor_actions_passed": true,
+    "hierarchy_mutation_observed": true,
+    "undo_restores_prior_bytes": true,
+    "redo_restores_command_bytes": true,
+    "folding_round_trip": true,
+    "phase_editor_round_trip": true,
+    "restart_restores_scoped_data": true,
+    "update_restores_scoped_data": true,
+    "restart_restores_persisted_data": true,
+    "update_restores_persisted_data": true,
+    "uninstall_clears_registrations": true,
+    "return_to_obsidian": true,
+    "direct_vault_writes": 0,
+    "direct_vault_writes_zero": true
+  },
+  "status": "pending-runtime",
+  "no_plugin_promoted": true,
+  "limitations": [
+    "This is a current-source Linux synthetic audit only; it does not certify hosted macOS, Windows, CodeMirror/reference Obsidian behavior or human input.",
+    "Generic artifact restart/update restoration checks remain false even though scoped and persisted snapshots pass; the renderer matrix and same-user OS enforcement are separate gates.",
+    "Hosted post-push loaded-workflow run 34748436643 remains queued with no jobs, so no current-head hosted PC20 report is claimed. Signing, publication, updater installation/rollback, required combinations and compatibility promotion remain pending."
+  ]
+}

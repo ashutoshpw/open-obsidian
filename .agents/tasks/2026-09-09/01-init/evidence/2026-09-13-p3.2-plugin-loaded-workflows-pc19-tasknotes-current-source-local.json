@@ -1,0 +1,85 @@
+{
+  "evidence_version": 1,
+  "id": "fixture:plugin-loaded-workflows-pc19-tasknotes-current-source-local",
+  "recorded_at": "2026-09-13T09:48:09Z",
+  "checkpoint": "P3.2",
+  "requirements": ["PC19", "C11", "C11.1", "PLUG-002", "PLUG-003", "PLUG-004", "PLUG-005"],
+  "fixture_id": "fixture:plugin-loaded-workflows",
+  "command": "bun run audit:plugin-loaded-workflows",
+  "environment": {
+    "platform": "Linux",
+    "architecture": "x64",
+    "electron": "44.3.0",
+    "display": "xvfb-run",
+    "branch": "main",
+    "selected_vault_accessed": false
+  },
+  "source_commit": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79",
+  "observed_metadata_head": "09b46b1a17e070c9ee3ade46308774421caad3d0",
+  "source_tree": {
+    "local_sha256": "2941d5ccd3e4ec98bbc07bb3513c97e533887aa926e78c5312f95694f61b98f6",
+    "local_paths": 246,
+    "definition": "The clean local digest is the source of record; progress metadata is excluded from this digest."
+  },
+  "command_result": {
+    "exit_code": 0,
+    "audit_status": "partial",
+    "artifact_status": "integrity passed; unchanged artifact loaded in the bounded mediated workflow",
+    "source_tree_head": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79"
+  },
+  "artifact": {
+    "id": "PC19",
+    "name": "TaskNotes",
+    "version": "4.12.5",
+    "main_js_bytes": 5233350,
+    "main_js_sha256": "7f82b6bbffe5ff4b03c6b1581aa193f1204cd5970700ef9641f095e0c277bc4e",
+    "manifest_json_bytes": 306,
+    "manifest_json_sha256": "9bec988938c67a3bca22424d946680e02b0ea1d2c39fd860cfcaef35c372048d",
+    "styles_css_bytes": 613634,
+    "styles_css_sha256": "20b739b66bf4559621049d1d4b8068bed816270a127731e46bb620ff314d58d8",
+    "integrity": "passed",
+    "unchanged_main_js": true,
+    "loaded_workflow_status": "bounded projection passed through install/restart/update",
+    "denied_capabilities": ["vault.direct-write"]
+  },
+  "bounded_projection": {
+    "status": "passed",
+    "mutation_scope": "bounded-revision-aware-task-writer",
+    "phases": ["install", "restart", "update"],
+    "command_callbacks_per_phase": 36,
+    "detached_views_per_phase": 4,
+    "settings_displayed_per_phase": true,
+    "task_workflow": {
+      "target_path": "Notes/Task.md",
+      "query_matched": true,
+      "bases_mappings_present": true,
+      "source_revision_matched": true,
+      "stale_revision_rejected": true,
+      "status_updated": true,
+      "task_checkbox_updated": true,
+      "unrelated_content_preserved": true,
+      "revision_advanced": true
+    },
+    "editor_callbacks": true,
+    "editor_actions_passed": true,
+    "hierarchy_mutation_observed": true,
+    "undo_restores_prior_bytes": true,
+    "redo_restores_command_bytes": true,
+    "folding_round_trip": false,
+    "restart_restores_scoped_data": true,
+    "update_restores_scoped_data": true,
+    "restart_restores_persisted_data": true,
+    "update_restores_persisted_data": true,
+    "uninstall_clears_registrations": true,
+    "return_to_obsidian": true,
+    "direct_vault_writes": 0,
+    "direct_vault_writes_zero": true
+  },
+  "status": "pending-runtime",
+  "no_plugin_promoted": true,
+  "limitations": [
+    "This is a current-source Linux synthetic audit only; it does not certify hosted macOS, Windows, reference Obsidian or lossless-writer behavior.",
+    "Generic artifact restart/update restoration checks remain false even though scoped and persisted snapshots pass; editor folding round-trip remains false in this bounded TaskNotes path.",
+    "Hosted post-push loaded-workflow run 34748436643 remains queued with no jobs, so no current-head hosted PC19 report is claimed. Same-user enforcement, human validation, signing, publication, updater installation/rollback, required combinations and compatibility promotion remain pending."
+  ]
+}
