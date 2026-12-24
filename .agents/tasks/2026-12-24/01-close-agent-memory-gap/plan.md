@@ -29,6 +29,7 @@ Run [milestone.workflow.js](milestone.workflow.js) once per milestone; push and 
 - [x] M3 Session context and handoff
 - [x] M4 Agent-proposed changes with in-app preview, apply, undo; receipts
 - [x] M5 Vault health report and inbox capture
+- [ ] M6 Private notes blocked everywhere, flaky watcher test, red round-trip check
 
 ## Acceptance criteria
 Per milestone: [references/milestones.md](references/milestones.md). Every milestone also needs an Opus

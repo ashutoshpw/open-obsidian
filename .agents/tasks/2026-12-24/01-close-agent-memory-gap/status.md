@@ -1,6 +1,6 @@
 # Status
 
-- **State:** done, with one pre-existing red workflow
+- **State:** in-progress (M6)
 - **Updated:** 2026-12-24
 
 ## Notes

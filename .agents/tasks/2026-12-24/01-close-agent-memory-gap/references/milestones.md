@@ -30,3 +30,15 @@ Files: `crates/engine/src/ai/changes.rs`, CLI/MCP, `crates/ui-egui/**`.
 Files: `crates/engine/src/health.rs`, CLI, `ui-egui` only if a report view is small.
 - `doctor` lists unresolved and ambiguous links, orphans, identical duplicates and stale tasks, without writing.
 - `capture` proposes a timestamped inbox note marked untrusted, through the M4 path.
+
+## M6 Open items from M1-M5
+Files: `crates/engine/**`, `apps/openobsidian-cli/**`, `docs/agents/**`, `crates/ui-egui` (watcher test only),
+`.agents/tasks/2026-10-07/audit-obsidian-vault-roundtrip.ts` (the one exception to the no-edit rule).
+- A note with `visibility: private`, or an unreadable visibility value, is not reachable by any agent surface:
+  `read`, `search`, `backlinks`, `tags`, `context`, `doctor`, `propose`, `capture` evidence, and the MCP tools.
+  Its path, title, links, tags and text do not appear in output; links to it are not reported as unresolved. Tested.
+- The app itself is unaffected, and a person can still apply or undo a proposal if the note became private later.
+- The watcher test `egui_reconciles_an_external_note_change_from_the_watcher_without_manual_refresh` is made
+  reliable by fixing its cause. No ignoring, retrying the whole test, or dropping what it asserts.
+- The Obsidian round-trip passes because the authored fixture matches what Obsidian itself writes. The comparison
+  of vault bytes is not loosened and no file is excluded from it.
