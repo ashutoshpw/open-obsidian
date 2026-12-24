@@ -286,7 +286,7 @@ fn propose_tool() -> Value {
         "inputSchema": {
             "type": "object",
             "properties": {
-                "type": {"type": "string", "enum": ["edit", "task", "receipt"]},
+                "type": {"type": "string", "enum": ["edit", "task", "receipt", "capture"]},
                 "title": text("What the change is, for edit and receipt"),
                 "changes": {
                     "type": "array",
@@ -309,7 +309,9 @@ fn propose_tool() -> Value {
                     "minimum": 1,
                     "description": "For task: line of the open checkbox",
                 },
-                "content": text("For receipt: what was done"),
+                "content": text("For receipt: what was done. For capture: the text to keep"),
+                "folder": text("For capture: vault folder of the new note, default inbox"),
+                "source": text("For capture: where the text came from"),
                 "evidence": {
                     "type": "array",
                     "items": {"type": "string"},

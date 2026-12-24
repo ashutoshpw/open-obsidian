@@ -7,8 +7,10 @@ mod propose;
 
 use args::Command;
 use openobsidian_engine::VaultReader;
+use serde_json::{Value, json};
 use std::error::Error;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -37,26 +39,27 @@ fn execute(command: Command) -> Result<(), Box<dyn Error>> {
             mcp::serve(&reader, &vault, io::stdin().lock(), &mut output)?;
         }
         Command::Propose { vault, json } => {
-            let reader = VaultReader::open(&vault)?;
-            let mut input = Vec::new();
-            io::stdin()
-                .lock()
-                .take(propose::MAX_REQUEST_BYTES + 1)
-                .read_to_end(&mut input)?;
-            if input.len() as u64 > propose::MAX_REQUEST_BYTES {
-                return Err("the request is too large".into());
-            }
-            let request = propose::request(&serde_json::from_slice(&input)?)?;
-            let result = propose::queue(&reader, &vault, request)?;
-            if json {
-                writeln!(output, "{result}")?;
-            } else {
-                writeln!(
-                    output,
-                    "Proposal {} is waiting for review in the app; the vault is unchanged.",
-                    result["proposal"].as_str().unwrap_or_default()
-                )?;
-            }
+            let request = serde_json::from_slice(&standard_input()?)?;
+            queue(&mut output, &vault, json, &request)?;
+        }
+        Command::Capture {
+            vault,
+            json,
+            text,
+            folder,
+            source,
+        } => {
+            let content = match text {
+                Some(text) => text,
+                None => String::from_utf8(standard_input()?)?,
+            };
+            let request = json!({
+                "type": "capture",
+                "content": content,
+                "folder": folder,
+                "source": source,
+            });
+            queue(&mut output, &vault, json, &request)?;
         }
         Command::Query { vault, json, query } => {
             let reader = VaultReader::open(vault)?;
@@ -72,5 +75,39 @@ fn execute(command: Command) -> Result<(), Box<dyn Error>> {
         }
     }
     output.flush()?;
+    Ok(())
+}
+
+fn standard_input() -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut input = Vec::new();
+    io::stdin()
+        .lock()
+        .take(propose::MAX_REQUEST_BYTES + 1)
+        .read_to_end(&mut input)?;
+    if input.len() as u64 > propose::MAX_REQUEST_BYTES {
+        return Err("the request is too large".into());
+    }
+    Ok(input)
+}
+
+/// Queues a request for review and says where it went.
+fn queue(
+    output: &mut impl Write,
+    vault: &Path,
+    json: bool,
+    request: &Value,
+) -> Result<(), Box<dyn Error>> {
+    let reader = VaultReader::open(vault)?;
+    let request = propose::request(request)?;
+    let result = propose::queue(&reader, vault, request)?;
+    if json {
+        writeln!(output, "{result}")?;
+    } else {
+        writeln!(
+            output,
+            "Proposal {} is waiting for review in the app; the vault is unchanged.",
+            result["proposal"].as_str().unwrap_or_default()
+        )?;
+    }
     Ok(())
 }

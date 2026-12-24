@@ -143,3 +143,38 @@ fn proposals_are_queued_in_app_data_and_never_written_to_the_vault() {
 
     assert_eq!(temp.vault_files(), before);
 }
+
+#[test]
+fn capture_queues_an_untrusted_inbox_note_from_an_argument_or_standard_input() {
+    let temp = Temp::new();
+    let before = temp.vault_files();
+    let mut queued = Vec::new();
+    for (arguments, input) in [
+        (
+            &["capture", "from argument", "--source", "chat", "--json"] as &[&str],
+            "",
+        ),
+        (&["capture", "--folder", "in/box", "--json"], "from stdin\n"),
+    ] {
+        let output = temp.run(arguments, input);
+        assert!(output.status.success(), "{output:?}");
+        queued.push(serde_json::from_slice::<Value>(&output.stdout).unwrap());
+    }
+    let queue = PathBuf::from(queued[0]["queue"].as_str().unwrap());
+    let user_data = queue.ancestors().nth(3).unwrap();
+    let app_data = vault_app_data_directory_under(user_data, &temp.0.join("vault")).unwrap();
+    let queue = ProposalQueue::new(app_data);
+    for (result, folder, text) in [
+        (&queued[0], "inbox/", "from argument\n"),
+        (&queued[1], "in/box/", "from stdin\n"),
+    ] {
+        let proposal = queue.load(result["proposal"].as_str().unwrap()).unwrap();
+        let change = &proposal.changes[0];
+        assert!(change.path.starts_with(folder), "{}", change.path);
+        assert!(change.content.contains("\ntrust: untrusted\n"));
+        assert!(change.content.ends_with(text), "{}", change.content);
+    }
+
+    assert_eq!(temp.run(&["capture"], "  \n").status.code(), Some(1));
+    assert_eq!(temp.vault_files(), before);
+}

@@ -1,7 +1,9 @@
 //! `propose`: queues a change for the person to review in the app. The vault is only read; the
 //! one file written is in the app-data directory the desktop app uses for this vault.
 
-use openobsidian_engine::{EditRequest, ProposalQueue, ProposalRequest, VaultReader};
+use openobsidian_engine::{
+    DEFAULT_CAPTURE_FOLDER, EditRequest, ProposalQueue, ProposalRequest, VaultReader,
+};
 use openobsidian_platform::prepare_vault_app_data;
 use serde_json::{Value, json};
 use std::error::Error;
@@ -64,7 +66,18 @@ pub fn request(value: &Value) -> Result<ProposalRequest, String> {
             content: text(value, "content")?,
             evidence: evidence()?,
         },
-        _ => return Err("type must be edit, task or receipt".to_owned()),
+        Some("capture") => {
+            let optional = |key: &str| match &value[key] {
+                Value::Null => Ok(None),
+                _ => text(value, key).map(Some),
+            };
+            ProposalRequest::Capture {
+                folder: optional("folder")?.unwrap_or_else(|| DEFAULT_CAPTURE_FOLDER.to_owned()),
+                content: text(value, "content")?,
+                source: optional("source")?,
+            }
+        }
+        _ => return Err("type must be edit, task, receipt or capture".to_owned()),
     })
 }
 

@@ -25,10 +25,13 @@ Commands:
   doctor                        List broken and ambiguous links, orphans, identical files
     [--stale-days <n>]            and open tasks in notes unchanged for n days (default 30)
   propose                       Queue a change from JSON on standard input for review
+  capture [text]                Queue text, or standard input, as an untrusted inbox note; options:
+    [--folder <dir>]              vault folder of the new note (default inbox)
+    [--source <text>]             where the text came from
   mcp                           Serve the commands above as MCP tools over stdio
 
-No command writes to the vault: propose stores the change in the app's data directory, and
-only accepting it in the app changes the vault. Put -- before an argument that starts with a
+No command writes to the vault: propose and capture store the change in the app's data
+directory, and only accepting it in the app changes the vault. Put -- before an argument that starts with a
 dash.
 ";
 
@@ -41,6 +44,14 @@ pub enum Command {
     Propose {
         vault: PathBuf,
         json: bool,
+    },
+    Capture {
+        vault: PathBuf,
+        json: bool,
+        /// `None` reads standard input.
+        text: Option<String>,
+        folder: Option<String>,
+        source: Option<String>,
     },
     Query {
         vault: PathBuf,
@@ -59,6 +70,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     let mut project = None;
     let mut folder = None;
     let mut stale_days = None;
+    let mut source = None;
     let mut exclude = Vec::new();
     let mut positional = Vec::new();
     let mut options_ended = false;
@@ -91,7 +103,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
                     }
                     continue;
                 }
-                Some(option @ ("--project" | "--exclude" | "--folder")) => {
+                Some(option @ ("--project" | "--exclude" | "--folder" | "--source")) => {
                     let value = arguments
                         .next()
                         .and_then(|value| value.into_string().ok())
@@ -99,6 +111,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
                     match option {
                         "--project" => project = Some(value),
                         "--folder" => folder = Some(value),
+                        "--source" => source = Some(value),
                         _ => exclude.push(value),
                     }
                     continue;
@@ -128,8 +141,11 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     if stale_days.is_some() && command != "doctor" {
         return Err("--stale-days only applies to doctor".to_owned());
     }
-    if folder.is_some() && command != "context" {
-        return Err("--folder only applies to context".to_owned());
+    if folder.is_some() && !matches!(command.as_str(), "context" | "capture") {
+        return Err("--folder only applies to context and capture".to_owned());
+    }
+    if source.is_some() && command != "capture" {
+        return Err("--source only applies to capture".to_owned());
     }
     if command == "mcp" {
         if json {
@@ -149,6 +165,19 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
         return Ok(Command::Propose {
             vault: vault.ok_or("--vault <dir> is required")?,
             json,
+        });
+    }
+    if command == "capture" {
+        let text = positional.next();
+        if let Some(extra) = positional.next() {
+            return Err(format!("unexpected argument {extra}"));
+        }
+        return Ok(Command::Capture {
+            vault: vault.ok_or("--vault <dir> is required")?,
+            json,
+            text,
+            folder,
+            source,
         });
     }
     let mut operand = || {
@@ -268,6 +297,8 @@ mod tests {
             &["propose", "--budget", "1", "--vault", "v"],
             &["tags", "--force", "--vault", "v"],
             &["tags", "--stale-days", "1", "--vault", "v"],
+            &["capture", "a", "b", "--vault", "v"],
+            &["propose", "--source", "s", "--vault", "v"],
             &["doctor", "extra", "--vault", "v"],
         ] {
             assert!(parse_words(words).is_err(), "{words:?}");

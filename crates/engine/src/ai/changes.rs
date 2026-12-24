@@ -28,6 +28,9 @@ pub const MAX_DECIDED_PROPOSALS: usize = 100;
 /// JSON escaping can grow text at most sixfold.
 const MAX_PROPOSAL_FILE_BYTES: u64 = 6 * MAX_PROPOSAL_BYTES as u64 + 1024 * 1024;
 const MAX_TITLE_CHARS: usize = 200;
+const MAX_SOURCE_CHARS: usize = 200;
+/// Folder captured notes are proposed in unless the caller names another.
+pub const DEFAULT_CAPTURE_FOLDER: &str = "inbox";
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -74,6 +77,14 @@ pub enum ProposalRequest {
         content: String,
         evidence: Vec<String>,
     },
+    /// A new timestamped note holding text from outside the vault, marked untrusted.
+    Capture {
+        /// Vault folder of the new note; empty is the vault root.
+        folder: String,
+        content: String,
+        /// Where the text came from, as the client tells it.
+        source: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -90,6 +101,7 @@ pub enum ProposalKind {
     Edit,
     Task,
     Receipt,
+    Capture,
 }
 
 impl ProposalKind {
@@ -98,6 +110,7 @@ impl ProposalKind {
             Self::Edit => "edit",
             Self::Task => "task",
             Self::Receipt => "receipt",
+            Self::Capture => "capture",
         }
     }
 }
@@ -192,6 +205,10 @@ impl ProposalQueue {
         reader: &VaultReader,
         request: ProposalRequest,
     ) -> Result<Proposal, ProposalError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let created_unix_ms = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
         let (kind, title, evidence, changes) = match request {
             ProposalRequest::Edit { title, changes } => {
                 let changes = changes
@@ -240,6 +257,18 @@ impl ProposalQueue {
                 )?;
                 (ProposalKind::Receipt, title, evidence, vec![change])
             }
+            ProposalRequest::Capture {
+                folder,
+                content,
+                source,
+            } => {
+                let change = edit(
+                    reader,
+                    capture(&folder, &content, source.as_deref(), created_unix_ms)?,
+                )?;
+                let title = format!("Capture {}", change.path);
+                (ProposalKind::Capture, title, Vec::new(), vec![change])
+            }
         };
 
         let title = title.trim().to_owned();
@@ -281,10 +310,6 @@ impl ProposalQueue {
             )));
         }
 
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        let created_unix_ms = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
         let proposal = Proposal {
             id: format!(
                 "{created_unix_ms}-{}-{}",
@@ -563,6 +588,73 @@ fn check_unchanged(
     }
 }
 
+/// The new note of a capture. Its frontmatter says when it was taken and that it is untrusted;
+/// the text follows unchanged apart from surrounding blank lines.
+fn capture(
+    folder: &str,
+    content: &str,
+    source: Option<&str>,
+    unix_ms: u64,
+) -> Result<EditRequest, ProposalError> {
+    let content = content.trim_matches(['\r', '\n']);
+    if content.trim().is_empty() {
+        return Err(invalid("there is nothing to capture"));
+    }
+    let source = match source.map(str::trim) {
+        Some(source) if source.chars().count() > MAX_SOURCE_CHARS => {
+            return Err(invalid(format!(
+                "a source is at most {MAX_SOURCE_CHARS} characters"
+            )));
+        }
+        // A JSON string is also a quoted YAML scalar, so the source cannot add properties.
+        Some(source) if !source.is_empty() => format!("source: {}\n", Value::from(source)),
+        _ => String::new(),
+    };
+    let (date, [hour, minute, second]) = utc(unix_ms / 1000);
+    let folder = folder.trim_end_matches(['/', '\\']);
+    let separator = if folder.is_empty() { "" } else { "/" };
+    let millisecond = unix_ms % 1000;
+    Ok(EditRequest {
+        path: format!(
+            "{folder}{separator}{date}-{hour:02}{minute:02}{second:02}-{millisecond:03}.md"
+        ),
+        revision: None,
+        content: format!(
+            "---\ncaptured: {date}T{hour:02}:{minute:02}:{second:02}Z\ntrust: untrusted\n\
+             {source}---\n\n{content}\n"
+        ),
+    })
+}
+
+/// The UTC date as `YYYY-MM-DD`, and hour, minute and second, of a Unix time.
+fn utc(unix_seconds: u64) -> (String, [u64; 3]) {
+    // Days to civil date, after Howard Hinnant's `civil_from_days`.
+    let days = unix_seconds / 86_400 + 719_468;
+    let era = days / 146_097;
+    let day_of_era = days % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    // Months counted from March, so that the leap day ends the year.
+    let month_from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+    let month = if month_from_march < 10 {
+        month_from_march + 3
+    } else {
+        month_from_march - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    let second_of_day = unix_seconds % 86_400;
+    (
+        format!("{year:04}-{month:02}-{day:02}"),
+        [
+            second_of_day / 3600,
+            second_of_day / 60 % 60,
+            second_of_day % 60,
+        ],
+    )
+}
+
 fn checked_evidence(
     reader: &VaultReader,
     evidence: &[String],
@@ -640,6 +732,7 @@ fn decode(value: &Value) -> Option<Proposal> {
         ProposalKind::Edit,
         ProposalKind::Task,
         ProposalKind::Receipt,
+        ProposalKind::Capture,
     ]
     .into_iter()
     .find(|kind| value["kind"] == kind.name())?;
