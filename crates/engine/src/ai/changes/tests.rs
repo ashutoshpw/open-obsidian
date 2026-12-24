@@ -362,6 +362,16 @@ fn a_box_without_a_space_after_it_is_not_a_task() {
 }
 
 #[test]
+fn frontmatter_is_neither_a_task_nor_the_start_of_a_code_fence() {
+    let text = "---\nnote: |\n```\n- [ ] property\n---\n- [ ] body\n";
+    assert!(complete_task(text, 4).is_err());
+    assert_eq!(
+        complete_task(text, 6).unwrap(),
+        text.replace("- [ ] body", "- [x] body")
+    );
+}
+
+#[test]
 fn only_the_newest_decided_proposals_are_kept() {
     let temp = TempTree::new(&[]);
     let queue = temp.queue();

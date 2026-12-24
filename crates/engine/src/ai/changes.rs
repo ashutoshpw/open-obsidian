@@ -5,8 +5,9 @@
 //! so they are revision-checked and journalled, and refuse a file that changed in the meantime.
 
 use crate::VaultSession;
-use crate::index::{is_closing_fence, opening_fence, task_box};
+use crate::index::{open_tasks, task_box};
 use crate::reader::{MAX_READER_FILE_BYTES, VaultReader, VaultReaderError};
+use openobsidian_doc::MarkdownSource;
 use openobsidian_vault::{VaultError, VaultWriteRequest, sha256_hex};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -673,22 +674,14 @@ fn checked_evidence(
 /// `content` with the open task on the one-based `line` checked off and nothing else changed.
 fn complete_task(content: &str, line: usize) -> Result<String, ProposalError> {
     let not_a_task = || invalid(format!("line {line} is not an open task"));
-    let mut lines: Vec<String> = content.split_inclusive('\n').map(str::to_owned).collect();
     let index = line.checked_sub(1).ok_or_else(not_a_task)?;
-    let mut fence = None;
-    for text in lines.iter().take(index) {
-        let text = text.trim_end_matches(['\r', '\n']);
-        if let Some((marker, length)) = fence {
-            if is_closing_fence(text, marker, length) {
-                fence = None;
-            }
-        } else {
-            fence = opening_fence(text);
-        }
+    let source = MarkdownSource::parse(content.as_bytes().to_vec()).map_err(|_| not_a_task())?;
+    if !open_tasks(&source).iter().any(|(open, _)| *open == index) {
+        return Err(not_a_task());
     }
+    let mut lines: Vec<String> = content.split_inclusive('\n').map(str::to_owned).collect();
     let target = lines.get_mut(index).ok_or_else(not_a_task)?;
     let space = task_box(target)
-        .filter(|(_, mark)| fence.is_none() && *mark == ' ')
         .map(|(space, _)| space)
         .ok_or_else(not_a_task)?;
     target.replace_range(space..=space, "x");

@@ -1,7 +1,7 @@
 //! Vault health: links that lead nowhere or to several files, notes nothing connects, files
 //! with identical contents and tasks left open. The vault is only read.
 
-use crate::index::{IndexedLinkResolution, VaultIndex, is_closing_fence, opening_fence, task_box};
+use crate::index::{IndexedLinkResolution, VaultIndex, open_tasks};
 use crate::reader::{MAX_READER_FILE_BYTES, VaultReader, VaultReaderError, is_note};
 use openobsidian_doc::MarkdownSource;
 use openobsidian_vault::{VaultBoundedRead, sha256_hex};
@@ -153,33 +153,16 @@ fn stale_tasks(path: &str, bytes: &[u8], age_days: u64, output: &mut Vec<StaleTa
     let Ok(source) = MarkdownSource::parse(bytes.to_vec()) else {
         return;
     };
-    let body = source
-        .frontmatter_bounds()
-        .map_or(0, |bounds| bounds.closing_delimiter.end);
-    let mut offset = 0;
-    let mut fence = None;
-    for (index, raw) in source.text().split_inclusive('\n').enumerate() {
-        let start = offset;
-        offset += raw.len();
-        if start < body {
-            continue;
-        }
-        let line = raw.trim_end_matches(['\r', '\n']);
-        if let Some((marker, length)) = fence {
-            if is_closing_fence(line, marker, length) {
-                fence = None;
-            }
-        } else if let Some(opening) = opening_fence(line) {
-            fence = Some(opening);
-        } else if task_box(line).is_some_and(|(_, mark)| mark == ' ') {
-            output.push(StaleTask {
+    output.extend(
+        open_tasks(&source)
+            .into_iter()
+            .map(|(index, line)| StaleTask {
                 path: path.to_owned(),
                 line: index + 1,
                 text: line.trim_start().to_owned(),
                 age_days,
-            });
-        }
-    }
+            }),
+    );
 }
 
 #[cfg(test)]

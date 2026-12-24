@@ -567,6 +567,35 @@ pub(crate) fn task_box(line: &str) -> Option<(usize, char)> {
         .then(|| (line.len() - boxed.len(), mark))
 }
 
+/// The open `- [ ]` items outside the frontmatter and code fences, each as its zero-based line
+/// number and the line without its ending.
+pub(crate) fn open_tasks(source: &MarkdownSource) -> Vec<(usize, &str)> {
+    let body = source
+        .frontmatter_bounds()
+        .map_or(0, |bounds| bounds.closing_delimiter.end);
+    let mut offset = 0;
+    let mut fence = None;
+    let mut tasks = Vec::new();
+    for (index, raw) in source.text().split_inclusive('\n').enumerate() {
+        let start = offset;
+        offset += raw.len();
+        if start < body {
+            continue;
+        }
+        let line = raw.trim_end_matches(['\r', '\n']);
+        if let Some((marker, length)) = fence {
+            if is_closing_fence(line, marker, length) {
+                fence = None;
+            }
+        } else if let Some(opening) = opening_fence(line) {
+            fence = Some(opening);
+        } else if task_box(line).is_some_and(|(_, mark)| mark == ' ') {
+            tasks.push((index, line));
+        }
+    }
+    tasks
+}
+
 pub(crate) fn atx_heading(line: &str) -> Option<(u8, &str)> {
     let trimmed = strip_block_indent(line)?;
     let level = trimmed.bytes().take_while(|byte| *byte == b'#').count();
