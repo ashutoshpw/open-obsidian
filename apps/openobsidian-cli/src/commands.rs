@@ -47,7 +47,7 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
                     })
                 })
                 .collect();
-            json!({"path": path, "backlinks": backlinks, "skipped": index.skipped})
+            json!({"path": path, "backlinks": backlinks, "skipped": index.skipped, "truncated_notes": index.truncated_notes})
         }
         Query::Tags { tag: None } => {
             let index = reader.index()?;
@@ -56,13 +56,36 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
                 .into_iter()
                 .map(|(tag, notes)| json!({"tag": tag, "notes": notes}))
                 .collect();
-            json!({"tags": tags, "skipped": index.skipped})
+            json!({"tags": tags, "skipped": index.skipped, "truncated_notes": index.truncated_notes})
         }
         Query::Tags { tag: Some(tag) } => {
             let index = reader.index()?;
-            json!({"tag": tag, "paths": index.notes_with_tag(tag), "skipped": index.skipped})
+            json!({
+                "tag": tag,
+                "paths": index.notes_with_tag(tag),
+                "skipped": index.skipped,
+                "truncated_notes": index.truncated_notes,
+            })
         }
     })
+}
+
+/// Lines telling a plain-text user which notes the result does not fully cover.
+pub fn warnings(result: &Value) -> Vec<String> {
+    [
+        ("skipped", "not indexed"),
+        ("truncated_notes", "only partly indexed"),
+    ]
+    .into_iter()
+    .flat_map(|(key, meaning)| {
+        result[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(move |path| format!("{meaning}: {path}"))
+    })
+    .collect()
 }
 
 /// Renders a result of [`run`] as plain lines. `read` output is the file content, byte for byte.

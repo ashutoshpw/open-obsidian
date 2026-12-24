@@ -140,6 +140,34 @@ fn hidden_and_outside_paths_fail() {
 }
 
 #[test]
+fn partly_indexed_and_skipped_notes_are_reported() {
+    let vault = TempVault::new();
+    // More inline tags than the index keeps for one note.
+    let tags: String = (0..=10_000).map(|number| format!("#t{number} ")).collect();
+    fs::write(vault.0.join("crowded.md"), tags).unwrap();
+    fs::write(vault.0.join("binary.md"), [0xff, 0xfe]).unwrap();
+
+    for arguments in [
+        &["tags", "--json"] as &[&str],
+        &["tags", "project", "--json"],
+        &["backlinks", "notes/Plan.md", "--json"],
+    ] {
+        let result: Value = serde_json::from_str(&vault.stdout(arguments)).unwrap();
+        assert_eq!(result["truncated_notes"], json!(["crowded.md"]));
+        assert_eq!(result["skipped"], json!(["binary.md"]));
+    }
+    let plain = vault.run(&["backlinks", "notes/Plan.md"]);
+    assert_eq!(plain.stdout, b"home.md:2\n");
+    let warnings = String::from_utf8(plain.stderr).unwrap();
+    assert!(warnings.contains("not indexed: binary.md"), "{warnings}");
+    assert!(warnings.contains("only partly indexed: crowded.md"));
+
+    let replies = vault.mcp(&[call(1, "tags", json!({"tag": "project"}))]);
+    let result: Value = serde_json::from_str(tool_text(&replies[0])).unwrap();
+    assert_eq!(result["truncated_notes"], json!(["crowded.md"]));
+}
+
+#[test]
 fn usage_errors_exit_with_two() {
     let vault = TempVault::new();
     assert_eq!(vault.run(&["delete", "home.md"]).status.code(), Some(2));

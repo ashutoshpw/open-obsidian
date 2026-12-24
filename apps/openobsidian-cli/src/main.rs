@@ -42,6 +42,9 @@ fn execute(command: Command) -> Result<(), Box<dyn Error>> {
                 writeln!(output, "{result}")?;
             } else {
                 output.write_all(commands::text(&query, &result).as_bytes())?;
+                for warning in commands::warnings(&result) {
+                    eprintln!("openobsidian-cli: {warning}");
+                }
             }
         }
     }
