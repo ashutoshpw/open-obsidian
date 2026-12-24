@@ -17,3 +17,6 @@
   newest 100 decided proposals.
 - M5 implemented locally (`doctor`, `capture`; no report view in the app), awaiting review, push and
   CI. The 2026-10-07 `inventory.json` was not updated: that folder is not to be edited.
+- Follow-up review findings fixed locally (untrusted label on search hits, cleanup of decided
+  proposals, frontmatter in task completion, new-path validation, diff format characters, agent
+  docs), not pushed.
