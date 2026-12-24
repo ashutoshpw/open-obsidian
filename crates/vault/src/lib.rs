@@ -2943,7 +2943,8 @@ fn windows_reserved_segment(segment: &str) -> bool {
             && matches!(normalized.as_bytes()[3], b'1'..=b'9'))
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+/// The lowercase hexadecimal SHA-256 of `bytes`, the form file revisions take.
+pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut digest = Sha256::new();
     digest.update(bytes);
     sha256_digest_hex(digest)

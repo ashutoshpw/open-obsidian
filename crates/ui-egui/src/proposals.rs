@@ -38,15 +38,9 @@ enum Decision {
 impl Selected {
     fn new(session: &VaultSession, proposal: Proposal, index: usize) -> Option<Self> {
         let change = proposal.changes.get(index)?;
-        let expected = match &change.state {
-            ChangeState::Applied { revision } => Some(revision),
-            _ => change.base_revision.as_ref(),
-        };
-        let stale = match (session.read(&change.path), expected) {
-            (Ok(read), Some(revision)) => read.revision_sha256 != *revision,
-            (Ok(_), None) => true,
-            (Err(_), expected) => expected.is_some(),
-        };
+        let current = session.read(&change.path).ok();
+        let current = current.as_ref().map(|read| read.revision_sha256.as_str());
+        let stale = change.conflicts_with(current);
         let diff = diff_lines(&change.base_content, &change.content);
         Some(Self {
             proposal,
@@ -186,7 +180,9 @@ impl ProposalReview {
             Decision::Accept => queue
                 .apply(session, proposal, index)
                 .map(|()| "Change applied."),
-            Decision::Reject => queue.reject(proposal, index).map(|()| "Change rejected."),
+            Decision::Reject => queue
+                .reject(session, proposal, index)
+                .map(|()| "Change rejected."),
             Decision::Undo => queue
                 .undo(session, proposal, index)
                 .map(|()| "Change undone."),

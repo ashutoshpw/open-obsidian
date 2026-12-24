@@ -7,7 +7,7 @@
 use crate::VaultSession;
 use crate::index::{is_closing_fence, opening_fence};
 use crate::reader::{MAX_READER_FILE_BYTES, VaultReader, VaultReaderError};
-use openobsidian_vault::{VaultError, VaultWriteRequest};
+use openobsidian_vault::{VaultError, VaultWriteRequest, sha256_hex};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -121,6 +121,20 @@ pub struct ProposedChange {
     pub base_content: String,
     pub content: String,
     pub state: ChangeState,
+}
+
+impl ProposedChange {
+    /// True when the file, at revision `current` (`None` when absent), is neither what the next
+    /// decision expects nor what that decision would leave, so it would be refused.
+    pub fn conflicts_with(&self, current: Option<&str>) -> bool {
+        let base = self.base_revision.as_deref();
+        match &self.state {
+            ChangeState::Applied { revision } => {
+                current != Some(revision.as_str()) && current != base
+            }
+            _ => current != base && current != Some(sha256_hex(self.content.as_bytes()).as_str()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -321,6 +335,9 @@ impl ProposalQueue {
     /// Writes one accepted change to the vault. `shown` is the proposal the person reviewed; it
     /// is refused if the queued one no longer matches it, or if the file changed since it was
     /// proposed.
+    ///
+    /// A file that already holds the proposed text is recorded as applied without writing, so
+    /// an apply whose record could not be saved can be repeated and then undone.
     pub fn apply(
         &self,
         session: &VaultSession,
@@ -332,41 +349,61 @@ impl ProposalQueue {
             return Err(invalid("this change was already decided"));
         }
         let reader = VaultReader::open(session.root_path())?;
-        check_unchanged(&reader, &change.path, change.base_revision.as_deref())?;
-        let revision = match change.base_revision {
-            Some(base) => {
-                session
-                    .write(VaultWriteRequest {
-                        relative_path: PathBuf::from(&change.path),
-                        expected_revision_sha256: Some(base),
-                        bytes: change.content.into_bytes(),
-                    })?
-                    .read
-                    .revision_sha256
-            }
-            None => {
-                session
-                    .create_note(&change.path, change.content.as_bytes())?
-                    .read
-                    .revision_sha256
+        let target = sha256_hex(change.content.as_bytes());
+        let revision = if check_unchanged(&reader, &change.path, Some(&target)).is_ok() {
+            target
+        } else {
+            check_unchanged(&reader, &change.path, change.base_revision.as_deref())?;
+            match change.base_revision {
+                Some(base) => {
+                    session
+                        .write(VaultWriteRequest {
+                            relative_path: PathBuf::from(&change.path),
+                            expected_revision_sha256: Some(base),
+                            bytes: change.content.into_bytes(),
+                        })?
+                        .read
+                        .revision_sha256
+                }
+                None => {
+                    session
+                        .create_note(&change.path, change.content.as_bytes())?
+                        .read
+                        .revision_sha256
+                }
             }
         };
         proposal.changes[index].state = ChangeState::Applied { revision };
         self.save(&proposal)
     }
 
-    /// Declines one change. The vault is not touched.
-    pub fn reject(&self, shown: &Proposal, index: usize) -> Result<(), ProposalError> {
+    /// Declines one change. The vault is not written. Refused when the file already holds the
+    /// proposed text, because a rejected change could not be undone.
+    pub fn reject(
+        &self,
+        session: &VaultSession,
+        shown: &Proposal,
+        index: usize,
+    ) -> Result<(), ProposalError> {
         let (mut proposal, change) = self.reviewed(shown, index)?;
         if change.state != ChangeState::Pending {
             return Err(invalid("this change was already decided"));
+        }
+        let reader = VaultReader::open(session.root_path())?;
+        let target = sha256_hex(change.content.as_bytes());
+        if check_unchanged(&reader, &change.path, Some(&target)).is_ok() {
+            return Err(invalid(format!(
+                "{} already holds this change; accept it to record it",
+                change.path
+            )));
         }
         proposal.changes[index].state = ChangeState::Rejected;
         self.save(&proposal)
     }
 
     /// Reverses an applied change: restores the earlier text, or moves a created note to the
-    /// vault's `.trash`. Refused if the file changed since it was applied.
+    /// vault's `.trash`. Refused if the file changed since it was applied. A file that is
+    /// already as it was before is only recorded as undone.
     pub fn undo(
         &self,
         session: &VaultSession,
@@ -378,15 +415,19 @@ impl ProposalQueue {
             return Err(invalid("only an applied change can be undone"));
         };
         let reader = VaultReader::open(session.root_path())?;
-        check_unchanged(&reader, &change.path, Some(&revision))?;
-        if change.base_revision.is_some() {
-            session.write(VaultWriteRequest {
-                relative_path: PathBuf::from(&change.path),
-                expected_revision_sha256: Some(revision),
-                bytes: change.base_content.into_bytes(),
-            })?;
-        } else {
-            session.trash_note(&change.path, &revision)?;
+        let restored =
+            check_unchanged(&reader, &change.path, change.base_revision.as_deref()).is_ok();
+        if !restored {
+            check_unchanged(&reader, &change.path, Some(&revision))?;
+            if change.base_revision.is_some() {
+                session.write(VaultWriteRequest {
+                    relative_path: PathBuf::from(&change.path),
+                    expected_revision_sha256: Some(revision),
+                    bytes: change.base_content.into_bytes(),
+                })?;
+            } else {
+                session.trash_note(&change.path, &revision)?;
+            }
         }
         proposal.changes[index].state = ChangeState::Undone;
         self.save(&proposal)
@@ -609,13 +650,23 @@ fn decode(value: &Value) -> Option<Proposal> {
                 "undone" => ChangeState::Undone,
                 _ => return None,
             };
+            let base_revision = match &change["base_revision"] {
+                Value::Null => None,
+                revision => Some(text(revision)?),
+            };
+            let base_content = text(&change["base_content"])?;
+            // The diff and undo rely on the kept text being the text that was proposed against.
+            let consistent = match &base_revision {
+                Some(revision) => sha256_hex(base_content.as_bytes()) == *revision,
+                None => base_content.is_empty(),
+            };
+            if !consistent {
+                return None;
+            }
             Some(ProposedChange {
                 path: text(&change["path"])?,
-                base_revision: match &change["base_revision"] {
-                    Value::Null => None,
-                    revision => Some(text(revision)?),
-                },
-                base_content: text(&change["base_content"])?,
+                base_revision,
+                base_content,
                 content: text(&change["content"])?,
                 state,
             })

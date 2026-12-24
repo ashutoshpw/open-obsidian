@@ -222,7 +222,7 @@ fn a_queue_file_edited_afterwards_is_refused() {
 fn rejecting_changes_nothing_and_is_final() {
     let temp = TempTree::new(&[]);
     let proposal = temp.edit(&[("b.md", None, "no\n")]).unwrap();
-    temp.queue().reject(&proposal, 0).unwrap();
+    temp.queue().reject(&temp.session(), &proposal, 0).unwrap();
     assert_eq!(state(&temp, &proposal.id, 0), ChangeState::Rejected);
     assert!(temp.queue().apply(&temp.session(), &proposal, 0).is_err());
     assert!(!temp.exists("b.md"));
@@ -291,4 +291,56 @@ fn a_receipt_creates_a_note_that_lists_its_evidence() {
         "Shipped it.\n\n## Evidence\n\n- log.md\n"
     );
     assert!(!temp.exists("receipts"));
+}
+
+#[test]
+fn a_decision_whose_record_was_lost_can_be_repeated() {
+    let temp = TempTree::new(&[("a.md", "old\n")]);
+    let proposal = temp
+        .edit(&[
+            ("a.md", temp.revision("a.md"), "new\n"),
+            ("b.md", None, "created\n"),
+        ])
+        .unwrap();
+    let (session, queue) = (temp.session(), temp.queue());
+    for index in 0..2 {
+        queue.apply(&session, &proposal, index).unwrap();
+    }
+    // As if neither save had happened: the vault is written, the queue still says pending.
+    queue.save(&proposal).unwrap();
+    assert!(queue.reject(&session, &proposal, 0).is_err());
+    for (index, change) in proposal.changes.iter().enumerate() {
+        let current = temp.revision(&change.path);
+        assert!(!change.conflicts_with(current.as_deref()));
+        queue.apply(&session, &proposal, index).unwrap();
+    }
+
+    let applied = queue.load(&proposal.id).unwrap();
+    for index in 0..2 {
+        queue.undo(&session, &proposal, index).unwrap();
+    }
+    queue.save(&applied).unwrap();
+    assert!(!applied.changes[0].conflicts_with(temp.revision("a.md").as_deref()));
+    assert!(!applied.changes[1].conflicts_with(None));
+    for index in 0..2 {
+        queue.undo(&session, &proposal, index).unwrap();
+        assert_eq!(state(&temp, &proposal.id, index), ChangeState::Undone);
+    }
+    assert_eq!(temp.text("a.md"), "old\n");
+    assert!(!temp.exists("b.md"));
+}
+
+#[test]
+fn a_queue_file_whose_kept_text_does_not_match_its_revision_is_damaged() {
+    let temp = TempTree::new(&[("a.md", "old\n")]);
+    let edit = temp
+        .edit(&[("a.md", temp.revision("a.md"), "new\n")])
+        .unwrap();
+    let new_note = temp.edit(&[("b.md", None, "created\n")]).unwrap();
+    for mut tampered in [edit, new_note] {
+        tampered.changes[0].base_content = "forged\n".to_owned();
+        temp.queue().save(&tampered).unwrap();
+        assert!(temp.queue().load(&tampered.id).is_err());
+    }
+    assert_eq!(temp.queue().list().unwrap().unreadable.len(), 2);
 }
