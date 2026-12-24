@@ -12134,7 +12134,8 @@ async function createFixture(): Promise<void> {
     "Assets/roundtrip image.png": await readFile(resolve("assets/openobsidian-icon.png")),
     ".opaque/unknown.bin": Buffer.from([0x00, 0x7f, 0xff, 0x4f, 0x4f, 0x42, 0x01, 0x02, 0x00, 0x10]),
     ".obsidian/app.json": Buffer.from('{"newFileLocation":"root","defaultViewMode":"source","unknown_roundtrip_setting":{"keep":[true,7,"opaque"]}}\n'),
-    ".obsidian/appearance.json": Buffer.from('{"accentColor":"#8b5cf6","unknownAppearanceSetting":"preserve-me"}\n'),
+    // The exact bytes Obsidian writes. It adds showRibbon on reopen and moves unknown keys to app.json.
+    ".obsidian/appearance.json": Buffer.from('{\n  "accentColor": "#8b5cf6",\n  "showRibbon": true\n}'),
     ".obsidian/community-plugins.json": Buffer.from("[]\n"),
     ".obsidian/themes/CI Minimal/manifest.json": Buffer.from('{"name":"CI Minimal","version":"1.0.0","minAppVersion":"1.0.0","author":"OpenObsidian CI fixture","authorUrl":"","description":"Synthetic, disabled round-trip fixture theme."}\n'),
     ".obsidian/themes/CI Minimal/theme.css": Buffer.from(".theme-dark { --background-primary: #171717; }\n"),
