@@ -1,16 +1,27 @@
 //! The read-only vault queries shared by the subcommands and the MCP tools.
 
-use openobsidian_engine::{LinkKind, VaultReader, VaultReaderError};
+use openobsidian_engine::{LinkKind, SearchOptions, VaultReader, VaultReaderError};
 use serde_json::{Value, json};
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 20;
+/// Characters of passage text a search returns unless told otherwise.
+pub const DEFAULT_SEARCH_BUDGET: usize = 8000;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Query {
-    Search { query: String, limit: usize },
-    Read { path: String },
-    Backlinks { path: String },
-    Tags { tag: Option<String> },
+    Search {
+        query: String,
+        options: SearchOptions,
+    },
+    Read {
+        path: String,
+    },
+    Backlinks {
+        path: String,
+    },
+    Tags {
+        tag: Option<String>,
+    },
 }
 
 /// Runs one query against a freshly read vault and returns its JSON form.
@@ -24,14 +35,25 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
                 "content": note.content,
             })
         }
-        Query::Search { query, limit } => {
-            let index = reader.index()?;
-            let hits: Vec<Value> = index
-                .search(query, *limit)
+        Query::Search { query, options } => {
+            let search = reader.search(query, options)?;
+            let hits: Vec<Value> = search
+                .passages
                 .into_iter()
-                .map(|hit| json!({"path": hit.path, "score": hit.score, "preview": hit.preview}))
+                .map(|passage| {
+                    json!({
+                        "path": passage.path,
+                        "revision": passage.revision_sha256,
+                        "heading": passage.heading,
+                        "line_start": passage.line_start,
+                        "line_end": passage.line_end,
+                        "score": passage.score,
+                        "clipped": passage.clipped,
+                        "text": passage.text,
+                    })
+                })
                 .collect();
-            json!({"hits": hits, "skipped": index.skipped})
+            json!({"hits": hits, "skipped": search.skipped})
         }
         Query::Backlinks { path } => {
             let path = reader.resolve(path)?;
@@ -70,6 +92,28 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
     })
 }
 
+/// A citation line followed by the passage, indented so note text cannot pose as a citation.
+fn passage_text(hit: &Value) -> String {
+    let clipped = if hit["clipped"] == true {
+        " (clipped)"
+    } else {
+        ""
+    };
+    let mut output = format!(
+        "{}:{}-{}{clipped}\n",
+        hit["path"].as_str().unwrap_or_default(),
+        hit["line_start"],
+        hit["line_end"],
+    );
+    // A lone carriage return would return the cursor to the unindented column.
+    for line in hit["text"].as_str().unwrap_or_default().split(['\n', '\r']) {
+        output.push_str("  ");
+        output.push_str(line);
+        output.push('\n');
+    }
+    output
+}
+
 /// Lines telling a plain-text user which notes the result does not fully cover.
 pub fn warnings(result: &Value) -> Vec<String> {
     [
@@ -97,10 +141,7 @@ pub fn text(query: &Query, result: &Value) -> String {
     let rows = |key: &str| result[key].as_array().cloned().unwrap_or_default();
     match query {
         Query::Read { .. } => field(result, "content"),
-        Query::Search { .. } => rows("hits")
-            .iter()
-            .map(|hit| format!("{}\t{}\n", field(hit, "path"), field(hit, "score")))
-            .collect(),
+        Query::Search { .. } => rows("hits").iter().map(passage_text).collect(),
         Query::Backlinks { .. } => rows("backlinks")
             .iter()
             .map(|row| format!("{}:{}\n", field(row, "source"), field(row, "line")))

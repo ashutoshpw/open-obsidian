@@ -2,8 +2,8 @@
 //!
 //! It offers the read-only queries of [`crate::commands`] and opens no network socket.
 
-use crate::commands::{self, DEFAULT_SEARCH_LIMIT, Query};
-use openobsidian_engine::VaultReader;
+use crate::commands::{self, DEFAULT_SEARCH_BUDGET, DEFAULT_SEARCH_LIMIT, Query};
+use openobsidian_engine::{SearchOptions, VaultReader};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
 
@@ -115,10 +115,21 @@ fn tools() -> Value {
     json!([
         tool(
             "search",
-            "Find notes by text or path",
+            "Rank note passages; each cites its path, revision and lines",
             json!({
                 "query": {"type": "string"},
                 "limit": {"type": "integer", "minimum": 0},
+                "budget": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Most characters of passage text, default 8000",
+                },
+                "project": {"type": "string", "description": "Leave out other projects' notes"},
+                "exclude": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Files or folders to leave out",
+                },
             }),
             &["query"],
         ),
@@ -157,15 +168,34 @@ fn tool_query(params: &Value) -> Result<Query, String> {
         _ => Err(format!("{key} must be a string")),
     };
     let required = |key: &str| text(key)?.ok_or_else(|| format!("{key} is required"));
+    let number = |key: &str, default: usize| match &arguments[key] {
+        Value::Null => Ok(default),
+        value => value
+            .as_u64()
+            .and_then(|number| usize::try_from(number).ok())
+            .ok_or_else(|| format!("{key} must be a whole number")),
+    };
+    // A malformed exclusion fails the call: ignoring it would return what was to be left out.
+    let exclude = || match &arguments["exclude"] {
+        Value::Null => Ok(Vec::new()),
+        value => value
+            .as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or("exclude must be a list of strings"),
+    };
     Ok(match name {
         "search" => Query::Search {
             query: required("query")?,
-            limit: match &arguments["limit"] {
-                Value::Null => DEFAULT_SEARCH_LIMIT,
-                value => value
-                    .as_u64()
-                    .and_then(|limit| usize::try_from(limit).ok())
-                    .ok_or("limit must be a whole number")?,
+            options: SearchOptions {
+                limit: number("limit", DEFAULT_SEARCH_LIMIT)?,
+                budget: Some(number("budget", DEFAULT_SEARCH_BUDGET)?),
+                project: text("project")?,
+                exclude: exclude()?,
             },
         },
         "read" => Query::Read {

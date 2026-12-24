@@ -1,6 +1,7 @@
 //! Command-line parsing.
 
-use crate::commands::{DEFAULT_SEARCH_LIMIT, Query};
+use crate::commands::{DEFAULT_SEARCH_BUDGET, DEFAULT_SEARCH_LIMIT, Query};
+use openobsidian_engine::SearchOptions;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -8,7 +9,11 @@ pub const USAGE: &str = "\
 Usage: openobsidian-cli <command> --vault <dir> [--json]
 
 Commands:
-  search <text> [--limit <n>]   Find notes by text or path
+  search <text>                 Rank note passages by heading; options:
+    [--limit <n>]                 most passages (default 20)
+    [--budget <chars>]            most characters of passage text (default 8000)
+    [--project <name>]            leave out notes of other projects
+    [--exclude <path>]...         leave out a file or folder
   read <path>                   Print one file
   backlinks <path>              List notes linking to a file
   tags [tag]                    Count tags, or list the notes with one tag
@@ -36,6 +41,9 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     let mut vault = None;
     let mut json = false;
     let mut limit = None;
+    let mut budget = None;
+    let mut project = None;
+    let mut exclude = Vec::new();
     let mut positional = Vec::new();
     let mut options_ended = false;
     while let Some(argument) = arguments.next() {
@@ -55,10 +63,28 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
                     vault = Some(PathBuf::from(value));
                     continue;
                 }
-                Some("--limit") => {
+                Some(option @ ("--limit" | "--budget")) => {
                     let value = arguments.next().and_then(|value| value.into_string().ok());
-                    let value = value.and_then(|value| value.parse::<usize>().ok());
-                    limit = Some(value.ok_or("--limit needs a whole number")?);
+                    let value = value
+                        .and_then(|value| value.parse::<usize>().ok())
+                        .ok_or_else(|| format!("{option} needs a whole number"))?;
+                    if option == "--limit" {
+                        limit = Some(value);
+                    } else {
+                        budget = Some(value);
+                    }
+                    continue;
+                }
+                Some(option @ ("--project" | "--exclude")) => {
+                    let value = arguments
+                        .next()
+                        .and_then(|value| value.into_string().ok())
+                        .ok_or_else(|| format!("{option} needs a value"))?;
+                    if option == "--project" {
+                        project = Some(value);
+                    } else {
+                        exclude.push(value);
+                    }
                     continue;
                 }
                 Some(option) if option.starts_with('-') => {
@@ -76,8 +102,9 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
 
     let mut positional = positional.into_iter();
     let command = positional.next().ok_or("missing command")?;
-    if limit.is_some() && command != "search" {
-        return Err("--limit only applies to search".to_owned());
+    let narrowed = limit.is_some() || budget.is_some() || project.is_some() || !exclude.is_empty();
+    if narrowed && command != "search" {
+        return Err("--limit, --budget, --project and --exclude only apply to search".to_owned());
     }
     if command == "mcp" {
         if json {
@@ -98,7 +125,12 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     let query = match command.as_str() {
         "search" => Query::Search {
             query: operand()?,
-            limit: limit.unwrap_or(DEFAULT_SEARCH_LIMIT),
+            options: SearchOptions {
+                limit: limit.unwrap_or(DEFAULT_SEARCH_LIMIT),
+                budget: Some(budget.unwrap_or(DEFAULT_SEARCH_BUDGET)),
+                project,
+                exclude,
+            },
         },
         "read" => Query::Read { path: operand()? },
         "backlinks" => Query::Backlinks { path: operand()? },
@@ -127,7 +159,23 @@ mod tests {
 
     #[test]
     fn parses_options_in_any_position() {
-        let command = parse_words(&["--json", "search", "--limit", "3", "--vault", "v", "a b"]);
+        let command = parse_words(&[
+            "--json",
+            "search",
+            "--limit",
+            "3",
+            "--exclude",
+            "x",
+            "--budget",
+            "9",
+            "--project",
+            "p",
+            "--exclude",
+            "y",
+            "--vault",
+            "v",
+            "a b",
+        ]);
         assert_eq!(
             command,
             Ok(Command::Query {
@@ -135,7 +183,12 @@ mod tests {
                 json: true,
                 query: Query::Search {
                     query: "a b".to_owned(),
-                    limit: 3,
+                    options: SearchOptions {
+                        limit: 3,
+                        budget: Some(9),
+                        project: Some("p".to_owned()),
+                        exclude: vec!["x".to_owned(), "y".to_owned()],
+                    },
                 },
             })
         );
@@ -162,6 +215,8 @@ mod tests {
             &["read", "a.md"],
             &["read", "a.md", "b.md", "--vault", "v"],
             &["tags", "--limit", "1", "--vault", "v"],
+            &["read", "a.md", "--budget", "1", "--vault", "v"],
+            &["search", "a", "--budget", "-1", "--vault", "v"],
             &["write", "a.md", "--vault", "v"],
             &["tags", "--force", "--vault", "v"],
         ] {

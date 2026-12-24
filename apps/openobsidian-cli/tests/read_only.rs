@@ -101,7 +101,18 @@ fn commands_answer_without_changing_the_vault() {
     let mut before = BTreeMap::new();
     contents(&vault.0, &mut before);
 
-    assert_eq!(vault.stdout(&["search", "rollout"]), "notes/Plan.md\t1\n");
+    assert_eq!(
+        vault.stdout(&["search", "rollout"]),
+        "notes/Plan.md:1-1\n  plan the rollout\n"
+    );
+    assert_eq!(
+        vault.stdout(&["search", "rollout", "--budget", "4"]),
+        "notes/Plan.md:1-1 (clipped)\n  plan\n"
+    );
+    assert_eq!(
+        vault.stdout(&["search", "rollout", "--exclude", "notes"]),
+        ""
+    );
     assert_eq!(
         vault.stdout(&["read", "notes/Plan.md"]),
         "plan the rollout\n"
@@ -115,7 +126,13 @@ fn commands_answer_without_changing_the_vault() {
     assert_eq!(read["revision"].as_str().unwrap().len(), 64);
     let search: Value =
         serde_json::from_str(&vault.stdout(&["search", "rollout", "--json"])).unwrap();
-    assert_eq!(search["hits"][0]["path"], "notes/Plan.md");
+    let hit = &search["hits"][0];
+    assert_eq!(hit["path"], "notes/Plan.md");
+    assert_eq!(hit["revision"].as_str().unwrap().len(), 64);
+    assert_eq!(
+        (&hit["line_start"], &hit["line_end"]),
+        (&json!(1), &json!(1))
+    );
 
     let mut after = BTreeMap::new();
     contents(&vault.0, &mut after);
@@ -165,6 +182,27 @@ fn partly_indexed_and_skipped_notes_are_reported() {
     let replies = vault.mcp(&[call(1, "tags", json!({"tag": "project"}))]);
     let result: Value = serde_json::from_str(tool_text(&replies[0])).unwrap();
     assert_eq!(result["truncated_notes"], json!(["crowded.md"]));
+}
+
+#[test]
+fn mcp_search_honours_its_options() {
+    let vault = TempVault::new();
+    let replies = vault.mcp(&[
+        call(1, "search", json!({"query": "rollout", "budget": 4})),
+        call(
+            2,
+            "search",
+            json!({"query": "rollout", "exclude": ["notes"]}),
+        ),
+        call(3, "search", json!({"query": "rollout", "exclude": "notes"})),
+        call(4, "search", json!({"query": "rollout", "budget": -1})),
+    ]);
+    let hits = |reply| serde_json::from_str::<Value>(tool_text(reply)).unwrap()["hits"].clone();
+    assert_eq!(hits(&replies[0])[0]["text"], "plan");
+    assert_eq!(hits(&replies[0])[0]["clipped"], true);
+    assert_eq!(hits(&replies[1]), json!([]));
+    assert_eq!(replies[2]["error"]["code"], -32602);
+    assert_eq!(replies[3]["error"]["code"], -32602);
 }
 
 #[test]
