@@ -2,10 +2,13 @@
 //!
 //! [`VaultReader`] opens the vault without an app-data directory, so it cannot write, journal or
 //! run write recovery. Application and repository metadata folders are never listed or read.
+//! A note whose `visibility` is `private` or cannot be read is treated the same way: nothing a
+//! [`VaultReader`] returns names it or quotes it.
 
 use crate::index::{VaultIndex, slash_path};
-use crate::retrieval::{Passage, SearchOptions, is_excluded, search_passages};
+use crate::retrieval::{Passage, SearchOptions, is_excluded, is_private, search_passages};
 use openobsidian_vault::{VaultBoundedRead, VaultError, VaultRoot};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -15,7 +18,7 @@ pub const MAX_READER_FILE_BYTES: usize = 4 * 1024 * 1024;
 /// Failure of a read-only vault request.
 #[derive(Debug, thiserror::Error)]
 pub enum VaultReaderError {
-    /// The path is inside `.obsidian`, `.git` or `.trash`.
+    /// The path is inside `.obsidian`, `.git` or `.trash`, or names a private note.
     #[error("path is not readable by clients: {0}")]
     Refused(String),
     #[error("file exceeds the {MAX_READER_FILE_BYTES} byte read limit: {0}")]
@@ -52,6 +55,18 @@ pub struct VaultSearch {
 #[derive(Clone, Debug)]
 pub struct VaultReader {
     root: VaultRoot,
+    /// Set only for the app's own checks, on behalf of the person who owns the vault.
+    show_private: bool,
+}
+
+/// The files of a vault as clients may see them.
+pub(crate) struct Listing {
+    /// Every listed file, including private notes, so that links to those still resolve.
+    pub files: Vec<String>,
+    /// Notes clients may not see.
+    pub private: BTreeSet<String>,
+    /// Folders (with a trailing `/`) that could not be listed.
+    pub skipped: Vec<String>,
 }
 
 impl VaultReader {
@@ -59,6 +74,15 @@ impl VaultReader {
     pub fn open(root: impl AsRef<Path>) -> Result<Self, VaultError> {
         Ok(Self {
             root: VaultRoot::open(root)?,
+            show_private: false,
+        })
+    }
+
+    /// Opens a vault for work the person does in the app, which private notes stay part of.
+    pub(crate) fn open_for_owner(root: impl AsRef<Path>) -> Result<Self, VaultError> {
+        Ok(Self {
+            show_private: true,
+            ..Self::open(root)?
         })
     }
 
@@ -68,6 +92,12 @@ impl VaultReader {
         let read = self
             .root
             .read_preview_with_limit(&path, MAX_READER_FILE_BYTES)?;
+        if !self.show_private
+            && is_note(&slash_path(&path))
+            && is_private(read.source.as_bytes(), read.truncated)
+        {
+            return Err(VaultReaderError::Refused(relative_path.to_owned()));
+        }
         let Some(revision_sha256) = read.revision_sha256 else {
             return Err(VaultReaderError::TooLarge(slash_path(&path)));
         };
@@ -82,8 +112,11 @@ impl VaultReader {
 
     /// Validates an existing file path and returns it in the form used by [`VaultIndex`].
     pub fn resolve(&self, relative_path: &str) -> Result<String, VaultReaderError> {
-        self.checked_path(relative_path)
-            .map(|path| slash_path(&path))
+        let path = self.checked_path(relative_path)?;
+        if !self.show_private && is_note(&slash_path(&path)) && self.private_file(&path)? {
+            return Err(VaultReaderError::Refused(relative_path.to_owned()));
+        }
+        Ok(slash_path(&path))
     }
 
     /// Searches the readable notes by passage; see [`search_passages`] for what is left out.
@@ -93,10 +126,17 @@ impl VaultReader {
         options: &SearchOptions,
     ) -> Result<VaultSearch, VaultReaderError> {
         let (files, mut skipped) = self.files()?;
+        // Private notes are read too: one that supersedes another note still replaces it. The
+        // ranking leaves them out.
+        let owner = Self {
+            show_private: true,
+            ..self.clone()
+        };
         let mut notes = Vec::new();
         for path in files.into_iter().filter(|path| is_note(path)) {
-            match self.read(&path) {
+            match owner.read(&path) {
                 Ok(note) => notes.push(note),
+                Err(_) if self.hides(&path) => {}
                 Err(_) => skipped.push(path),
             }
         }
@@ -116,21 +156,66 @@ impl VaultReader {
     /// Notes that are too large, unreadable or not UTF-8 are listed in [`VaultIndex::skipped`],
     /// as are folders (with a trailing `/`) that could not be listed.
     pub fn index(&self) -> Result<VaultIndex, VaultReaderError> {
-        let (files, mut unread) = self.files()?;
+        let Listing {
+            files,
+            mut private,
+            skipped: mut unread,
+        } = self.listing()?;
         let mut notes = Vec::new();
         for path in files.iter().filter(|path| is_note(path)) {
             match self
                 .root
                 .read_regular_file_bounded(path, MAX_READER_FILE_BYTES as u64)
             {
-                Ok(VaultBoundedRead::Read { bytes, .. }) => notes.push((path.clone(), bytes)),
-                Ok(VaultBoundedRead::TooLarge { .. }) | Err(_) => unread.push(path.clone()),
+                Ok(VaultBoundedRead::Read { bytes, .. }) => {
+                    if !self.show_private && is_private(&bytes, false) {
+                        private.insert(path.clone());
+                    } else {
+                        notes.push((path.clone(), bytes));
+                    }
+                }
+                Ok(VaultBoundedRead::TooLarge { .. }) | Err(_) => {
+                    if self.hides(path) {
+                        private.insert(path.clone());
+                    } else {
+                        unread.push(path.clone());
+                    }
+                }
             }
         }
         let mut index = VaultIndex::build(files, notes);
+        index.hide(&private);
         index.skipped.extend(unread);
         index.skipped.sort();
         Ok(index)
+    }
+
+    /// True when `path` is a private note that this reader must not show.
+    pub(crate) fn hides(&self, path: &str) -> bool {
+        !self.show_private
+            && is_note(path)
+            && self
+                .checked_path(path)
+                .is_ok_and(|path| self.private_file(&path).unwrap_or(false))
+    }
+
+    /// Whether a checked file's frontmatter keeps it private, however large the file is.
+    fn private_file(&self, path: &Path) -> Result<bool, VaultError> {
+        let read = self
+            .root
+            .read_preview_with_limit(path, MAX_READER_FILE_BYTES)?;
+        Ok(is_private(read.source.as_bytes(), read.truncated))
+    }
+
+    /// The files of the vault, with the set of private notes left for the caller to fill as it
+    /// reads them.
+    pub(crate) fn listing(&self) -> Result<Listing, VaultReaderError> {
+        let (files, skipped) = self.files()?;
+        Ok(Listing {
+            files,
+            private: BTreeSet::new(),
+            skipped,
+        })
     }
 
     pub(crate) fn root(&self) -> &VaultRoot {

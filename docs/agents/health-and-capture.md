@@ -22,7 +22,8 @@ The MCP tool `doctor` takes `stale_days`. Nothing is written or fixed; the repor
   be listed as an orphan.
 - Files over 4 MiB, notes that are not UTF-8 and folders that cannot be listed are named in
   `skipped`. `.obsidian`, `.git` and `.trash` are not checked.
-- Like `read`, the report covers private, retired and superseded notes too.
+- Like `read`, the report covers retired and superseded notes, and leaves out
+  [private ones](read-access.md#private-notes).
 - The report is available from the CLI and MCP only; the app has no report view.
 - Some links that may work elsewhere are listed as unresolved: relative paths with `../`, paths
   that start with `/`, and targets that differ from the file name only in letter case.

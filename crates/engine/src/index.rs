@@ -129,6 +129,8 @@ pub struct VaultIndex {
     pub skipped: Vec<String>,
     /// Notes whose links, tags, or headings hit a per-note cap, sorted.
     pub truncated_notes: Vec<String>,
+    /// Notes that had a link removed by [`VaultIndex::hide`].
+    pub(crate) linked_private: BTreeSet<String>,
     files: Vec<String>,
     notes: BTreeMap<String, NoteRecord>,
     search_text: BTreeMap<String, SearchText>,
@@ -165,6 +167,46 @@ impl VaultIndex {
         index.truncated_notes.dedup();
         index.files = files.into_iter().collect();
         index
+    }
+
+    /// Removes `private` files from the listing, with every link that leads to one or could,
+    /// so that no query names them. Their notes must not have been indexed.
+    pub(crate) fn hide(&mut self, private: &BTreeSet<String>) {
+        if private.is_empty() {
+            return;
+        }
+        self.files.retain(|path| !private.contains(path));
+        let paths: Vec<String> = private.iter().cloned().collect();
+        let resolver = LinkResolver::new(&paths);
+        // Spellings the resolver rejects that the person may still have meant as the note.
+        let names: Vec<String> = paths
+            .iter()
+            .map(|path| loose_name(path).to_owned() + "/")
+            .collect();
+        for note in self.notes.values_mut() {
+            let before = note.links.len();
+            let source = &note.path;
+            note.links.retain(|link| match &link.resolution {
+                IndexedLinkResolution::Resolved(target) => !private.contains(target),
+                IndexedLinkResolution::External => true,
+                IndexedLinkResolution::Ambiguous => {
+                    resolver.resolve_target(&link.target, source)
+                        == IndexedLinkResolution::Unresolved
+                }
+                IndexedLinkResolution::Unresolved => {
+                    let target = normalize_target(&link.target).to_lowercase();
+                    let target = loose_name(&target).to_owned() + "/";
+                    !names.iter().any(|name| {
+                        name.to_lowercase()
+                            .strip_suffix(&target)
+                            .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+                    })
+                }
+            });
+            if note.links.len() != before {
+                self.linked_private.insert(note.path.clone());
+            }
+        }
     }
 
     /// Returns every regular vault file path (slash-separated), sorted.
@@ -667,12 +709,16 @@ impl LinkResolver {
     }
 
     fn resolve(&self, reference: &LinkReference, current_path: &str) -> IndexedLinkResolution {
-        if has_uri_scheme(&reference.target) {
+        self.resolve_target(&reference.target, current_path)
+    }
+
+    fn resolve_target(&self, target: &str, current_path: &str) -> IndexedLinkResolution {
+        if has_uri_scheme(target) {
             return IndexedLinkResolution::External;
         }
-        let normalized = normalize_target(&reference.target);
+        let normalized = normalize_target(target);
         let mut matches: BTreeSet<&str> = BTreeSet::new();
-        for candidate in candidate_paths(&reference.target, current_path) {
+        for candidate in candidate_paths(target, current_path) {
             if let Some(path) = self.paths.get(&candidate) {
                 matches.insert(path.as_str());
             }
@@ -717,6 +763,12 @@ fn candidate_paths(target: &str, current_path: &str) -> Vec<String> {
         candidates.push(format!("{relative_target}.md"));
     }
     candidates
+}
+
+/// A path or link target without leading `./`, `../` and `/`, or the `.md` extension.
+fn loose_name(path: &str) -> &str {
+    let path = path.trim_start_matches(['.', '/']);
+    path.strip_suffix(".md").unwrap_or(path)
 }
 
 fn basename_without_extension(path: &str) -> &str {

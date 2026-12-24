@@ -2,7 +2,8 @@
 //! with identical contents and tasks left open. The vault is only read.
 
 use crate::index::{IndexedLinkResolution, VaultIndex, open_tasks};
-use crate::reader::{MAX_READER_FILE_BYTES, VaultReader, VaultReaderError, is_note};
+use crate::reader::{Listing, MAX_READER_FILE_BYTES, VaultReader, VaultReaderError, is_note};
+use crate::retrieval::is_private;
 use openobsidian_doc::MarkdownSource;
 use openobsidian_vault::{VaultBoundedRead, sha256_hex};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,7 +55,11 @@ impl VaultReader {
     /// Checks the readable files of the vault. A task is stale when its note was last modified
     /// at least `stale_days` days before now.
     pub fn doctor(&self, stale_days: u64) -> Result<HealthReport, VaultReaderError> {
-        let (files, mut skipped) = self.files()?;
+        let Listing {
+            files,
+            mut private,
+            mut skipped,
+        } = self.listing()?;
         let now = SystemTime::now();
         let mut report = HealthReport::default();
         let mut by_hash: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -66,10 +71,18 @@ impl VaultReader {
             {
                 Ok(VaultBoundedRead::Read { bytes, .. }) => bytes,
                 Ok(VaultBoundedRead::TooLarge { .. }) | Err(_) => {
-                    skipped.push(path.clone());
+                    if self.hides(path) {
+                        private.insert(path.clone());
+                    } else {
+                        skipped.push(path.clone());
+                    }
                     continue;
                 }
             };
+            if is_note(path) && is_private(&bytes, false) {
+                private.insert(path.clone());
+                continue;
+            }
             if !bytes.is_empty() {
                 by_hash
                     .entry(sha256_hex(&bytes))
@@ -84,7 +97,8 @@ impl VaultReader {
             }
         }
 
-        let index = VaultIndex::build(files, notes);
+        let mut index = VaultIndex::build(files, notes);
+        index.hide(&private);
         link_issues(&index, &mut report);
         report.duplicates = by_hash
             .into_values()
@@ -110,6 +124,8 @@ impl VaultReader {
 /// Collects unresolved and ambiguous links, and the notes without any connection.
 fn link_issues(index: &VaultIndex, report: &mut HealthReport) {
     let mut connected = BTreeSet::new();
+    // A note that links only to private notes still links somewhere.
+    connected.extend(index.linked_private.iter().map(String::as_str));
     for note in index.notes() {
         for link in &note.links {
             let issues = match &link.resolution {

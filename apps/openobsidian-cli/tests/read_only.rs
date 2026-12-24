@@ -419,6 +419,11 @@ fn context_says_on_stdout_when_a_note_is_hidden_or_unreadable() {
     fs::create_dir_all(vault.0.join("agent")).unwrap();
     fs::write(
         vault.0.join("agent/rules.md"),
+        "---\nstatus: retired\n---\nsecret\n",
+    )
+    .unwrap();
+    fs::write(
+        vault.0.join("agent/threads.md"),
         "---\nvisibility: private\n---\nsecret\n",
     )
     .unwrap();
@@ -433,5 +438,116 @@ fn context_says_on_stdout_when_a_note_is_hidden_or_unreadable() {
         text.contains("## last handoff (agent/handoff.md)\n[not shown: file is not valid UTF-8"),
         "{text}"
     );
+    // A private note looks like a missing one.
+    assert!(
+        text.contains("## open threads (agent/threads.md)\n(empty)\n"),
+        "{text}"
+    );
     assert!(!text.contains("secret"));
+}
+
+/// Notes only the owner may see: each says so in another way, or cannot be read far enough to
+/// tell. Every word an agent must not be shown contains `zz`.
+fn write_private_notes(vault: &TempVault) {
+    let body = "zzbody [[zzlinked]] #zztag see [[Plan]]\n- [ ] zztask [[zzgone]]\n";
+    let large = body.to_owned() + &"x".repeat(4 * 1024 * 1024);
+    fs::create_dir_all(vault.0.join("agent")).unwrap();
+    for (path, front, body) in [
+        ("zzplain.md", "visibility: private\ntitle: zztitle", body),
+        ("notes/zzblock.md", "visibility: |\n  private", body),
+        ("zzquoted.md", "\"Visibility\": [Private]", body),
+        ("zzindented.md", "  visibility: private", body),
+        ("zzlarge.md", "visibility: private", large.as_str()),
+        ("agent/rules.md", "visibility: private", body),
+    ] {
+        fs::write(vault.0.join(path), format!("---\n{front}\n---\n{body}")).unwrap();
+    }
+    fs::write(
+        vault.0.join("zzbinary.md"),
+        b"---\nvisibility: private\n---\n\xff\n",
+    )
+    .unwrap();
+    // The same bytes twice, so that the health report would group them.
+    fs::copy(vault.0.join("zzplain.md"), vault.0.join("zzcopy.md")).unwrap();
+}
+
+const PRIVATE_PATHS: [&str; 7] = [
+    "zzplain.md",
+    "notes/zzblock.md",
+    "zzquoted.md",
+    "zzindented.md",
+    "zzlarge.md",
+    "zzbinary.md",
+    "agent/rules.md",
+];
+
+#[test]
+fn private_notes_reach_no_read_surface() {
+    let vault = TempVault::new();
+    write_private_notes(&vault);
+    // A public note whose links lead to private ones, in spellings the index does and does
+    // not resolve.
+    fs::write(
+        vault.0.join("public.md"),
+        "[[zzplain]] [[ZZQuoted]] [a](notes/zzblock.md) [[../zzindented]] #open\n",
+    )
+    .unwrap();
+
+    for arguments in [
+        &["search", "zzbody"] as &[&str],
+        &["search", "zztitle"],
+        &["search", "zztask"],
+        &["context"],
+        &["backlinks", "notes/Plan.md"],
+        &["tags"],
+        &["tags", "zztag"],
+        &["tags", "open"],
+        &["doctor", "--stale-days", "0"],
+    ] {
+        for json in [false, true] {
+            let mut arguments = arguments.to_vec();
+            arguments.extend(json.then_some("--json"));
+            let output = vault.run(&arguments);
+            assert!(output.status.success(), "{arguments:?}: {output:?}");
+            let mut text = String::from_utf8(output.stdout).unwrap();
+            text += &String::from_utf8(output.stderr).unwrap();
+            // The tag asked for is repeated back.
+            let text = text.replace("\"tag\":\"zztag\"", "");
+            assert!(!text.to_lowercase().contains("zz"), "{arguments:?}: {text}");
+        }
+    }
+    assert_eq!(vault.stdout(&["tags"]), "open\t1\nproject\t1\n");
+    assert_eq!(vault.stdout(&["backlinks", "notes/Plan.md"]), "home.md:2\n");
+    // The note linking only to private notes is neither broken nor an orphan.
+    assert_eq!(vault.stdout(&["doctor"]), "");
+
+    let replies = vault.mcp(&[
+        call(1, "search", json!({"query": "zzbody"})),
+        call(2, "context", json!({})),
+        call(3, "backlinks", json!({"path": "notes/Plan.md"})),
+        call(4, "tags", json!({})),
+        call(5, "doctor", json!({"stale_days": 0})),
+    ]);
+    for reply in &replies {
+        assert!(!tool_text(reply).to_lowercase().contains("zz"), "{reply}");
+    }
+
+    // Asking by name is refused, saying no more than the name that was asked for.
+    for path in PRIVATE_PATHS {
+        for command in ["read", "backlinks"] {
+            let output = vault.run(&[command, path]);
+            assert_eq!(output.status.code(), Some(1), "{command} {path}");
+            assert!(output.stdout.is_empty(), "{command} {path}");
+            let error = String::from_utf8(output.stderr).unwrap();
+            assert!(!error.replace(path, "").contains("zz"), "{error}");
+        }
+        let replies = vault.mcp(&[
+            call(1, "read", json!({"path": path})),
+            call(2, "backlinks", json!({"path": path})),
+        ]);
+        for reply in &replies {
+            assert_eq!(reply["result"]["isError"], true, "{reply}");
+            assert!(!tool_text(reply).replace(path, "").contains("zz"));
+        }
+    }
 }

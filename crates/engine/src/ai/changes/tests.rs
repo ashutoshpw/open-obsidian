@@ -456,3 +456,34 @@ fn a_capture_proposes_an_untrusted_timestamped_note() {
     assert_eq!(temp.queue().load(&proposal.id).unwrap(), proposal);
     assert!(!temp.exists("inbox"), "nothing is written before review");
 }
+
+#[test]
+fn a_person_can_still_apply_and_undo_after_a_note_became_private() {
+    let temp = TempTree::new(&[("a.md", "old\n"), ("b.md", "old\n")]);
+    let proposal = temp
+        .edit(&[
+            ("a.md", temp.revision("a.md"), "new\n"),
+            (
+                "b.md",
+                temp.revision("b.md"),
+                "---\nvisibility: private\n---\nnew\n",
+            ),
+        ])
+        .unwrap();
+    let applied_to_private = "---\nvisibility: private\n---\nnew\n";
+    temp.queue().apply(&temp.session(), &proposal, 1).unwrap();
+    assert_eq!(temp.text("b.md"), applied_to_private);
+    assert!(temp.reader().read("b.md").is_err());
+    temp.queue().undo(&temp.session(), &proposal, 1).unwrap();
+    assert_eq!(temp.text("b.md"), "old\n");
+
+    // The person marks the note private between the proposal and the decision.
+    let private = "---\nvisibility: private\n---\nold\n";
+    let other = temp
+        .edit(&[("a.md", temp.revision("a.md"), private)])
+        .unwrap();
+    temp.write("a.md", private);
+    temp.queue().apply(&temp.session(), &other, 0).unwrap();
+    temp.queue().undo(&temp.session(), &other, 0).unwrap();
+    assert_eq!(temp.text("a.md"), "old\n");
+}

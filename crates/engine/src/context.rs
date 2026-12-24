@@ -55,8 +55,8 @@ impl VaultReader {
     /// Assembles the session context.
     ///
     /// Frontmatter is left out, as are completed tasks in the open threads. A missing note
-    /// gives an empty section. A note that is private, retired, archived or unreadable gives
-    /// an empty section and a warning.
+    /// gives an empty section, and so does a private one, without a warning. A note that is
+    /// retired, archived or unreadable gives an empty section and a warning.
     pub fn context(&self, options: &ContextOptions) -> Result<SessionContext, VaultReaderError> {
         let folder = self.context_folder(&options.folder)?;
         let mut warnings = Vec::new();
@@ -72,7 +72,7 @@ impl VaultReader {
                     unavailable: None,
                     clipped: false,
                 };
-                if self.is_missing(&section.path) {
+                if self.is_missing(&section.path) || self.hides(&section.path) {
                     return section;
                 }
                 match self.read(&section.path) {

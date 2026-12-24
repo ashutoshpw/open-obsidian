@@ -9,7 +9,7 @@ mod rank;
 mod tokens;
 
 use crate::reader::ReaderNote;
-pub(crate) use memory::{is_excluded, unhidden_body};
+pub(crate) use memory::{is_excluded, is_private, unhidden_body};
 
 /// What to search for and what to leave out.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

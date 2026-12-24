@@ -90,8 +90,15 @@ fn hidden_and_unreadable_notes_are_not_shown() {
     fs::write(vault.0.join("agent/handoff.md"), [0xff, 0xfe]).unwrap();
     let context = vault.context("agent", 100).unwrap();
     assert_eq!(texts(&context), ["", "", ""]);
-    assert_eq!(context.warnings.len(), 3, "{:?}", context.warnings);
-    assert!(context.sections.iter().all(|s| s.unavailable.is_some()));
+    // The private note looks like a missing one; the others say why they are not shown.
+    assert_eq!(context.warnings.len(), 2, "{:?}", context.warnings);
+    assert!(context.sections[0].unavailable.is_none());
+    assert!(context.sections[0].revision_sha256.is_none());
+    assert!(
+        context.sections[1..]
+            .iter()
+            .all(|s| s.unavailable.is_some())
+    );
 }
 
 #[test]

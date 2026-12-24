@@ -14,7 +14,9 @@ pub(super) struct Note<'a> {
     pub labels: Vec<String>,
     /// The `trust` property says `untrusted`.
     pub untrusted: bool,
+    /// `status` retired or archived, or a `status` that cannot be read.
     retired: bool,
+    /// `visibility` private, or a `visibility` that cannot be read.
     private: bool,
     projects: Vec<String>,
     supersedes: Vec<String>,
@@ -64,6 +66,25 @@ pub(crate) fn unhidden_body(source: &ReaderNote) -> Option<&str> {
     })
 }
 
+/// True when a note's `visibility` keeps it from every agent: it says `private` or cannot be
+/// read. `bytes` may be only the start of a larger note; frontmatter that does not end within
+/// them cannot be read either.
+pub(crate) fn is_private(bytes: &[u8], truncated: bool) -> bool {
+    let note = ReaderNote {
+        path: String::new(),
+        revision_sha256: String::new(),
+        content: String::from_utf8_lossy(bytes).into_owned(),
+    };
+    let unfinished = truncated
+        && note
+            .content
+            .trim_start_matches('\u{feff}')
+            .starts_with("---")
+        && MarkdownSource::parse(note.content.as_bytes().to_vec())
+            .map_or(true, |markdown| markdown.frontmatter_bounds().is_none());
+    unfinished || parse(&note).private
+}
+
 /// True when `path` is one of the excluded files or lies in one of the excluded folders.
 pub(crate) fn is_excluded(path: &str, exclude: &[String]) -> bool {
     let path = path.to_lowercase();
@@ -104,20 +125,22 @@ fn parse(source: &ReaderNote) -> Note<'_> {
         .content
         .get(bounds.content.start..bounds.content.end)
         .unwrap_or_default();
-    // The parser does not look inside a frontmatter written as one flow mapping.
-    let flow = front
+    // The parser does not look inside a frontmatter written as one flow mapping, as explicit
+    // `?` keys, or indented as a whole.
+    let opaque = front
         .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with('#'))
-        .is_some_and(|line| line.starts_with('{'));
+        .find(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .is_some_and(|line| line.starts_with(['{', '?', ' ', '\t']));
     let lowercase = front.to_lowercase();
-    note.private = flow && (lowercase.contains("visibility") || lowercase.contains("status"));
+    note.private = opaque && lowercase.contains("visibility");
+    note.retired = opaque && lowercase.contains("status");
     // The source spans still show a value the YAML projection cannot, so a marker in an
     // unsupported form hides the note rather than exposing it.
-    note.private |= markdown
-        .frontmatter_properties()
-        .iter()
-        .any(|property| hides_by_source(&source.content, bounds.content.end, property));
+    for property in markdown.frontmatter_properties() {
+        if hides_by_source(&source.content, bounds.content.end, &property) {
+            hide(&mut note, &property.key);
+        }
+    }
     // Read from the source too, so the label stays when the YAML cannot be projected.
     note.untrusted = markdown.frontmatter_properties().iter().any(|property| {
         property.key.eq_ignore_ascii_case("trust")
@@ -135,7 +158,9 @@ fn parse(source: &ReaderNote) -> Note<'_> {
                 .any(|value| wanted.contains(&value.trim().to_lowercase().as_str()))
         };
         let key = entry.key.to_lowercase();
-        note.private |= restricts(&key) && !is_readable(&entry.value);
+        if restricts(&key) && !is_readable(&entry.value) {
+            hide(&mut note, &key);
+        }
         match key.as_str() {
             "status" => note.retired |= has(&["retired", "archived"]),
             "visibility" => note.private |= has(&["private"]),
@@ -149,6 +174,15 @@ fn parse(source: &ReaderNote) -> Note<'_> {
         }
     }
     note
+}
+
+/// Records that the value of a restricting key hides the note.
+fn hide(note: &mut Note<'_>, key: &str) {
+    if key.eq_ignore_ascii_case("visibility") {
+        note.private = true;
+    } else {
+        note.retired = true;
+    }
 }
 
 /// Keys whose value can hide a note.

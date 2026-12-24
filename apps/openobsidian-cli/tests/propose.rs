@@ -178,3 +178,40 @@ fn capture_queues_an_untrusted_inbox_note_from_an_argument_or_standard_input() {
     assert_eq!(temp.run(&["capture"], "  \n").status.code(), Some(1));
     assert_eq!(temp.vault_files(), before);
 }
+
+#[test]
+fn private_notes_can_be_neither_changed_nor_cited() {
+    let temp = Temp::new();
+    let secret = "---\nvisibility: private\n---\n- [ ] zzsecret\n";
+    fs::write(temp.0.join("vault/private.md"), secret).unwrap();
+    // The note's true revision, so that only its privacy can refuse these.
+    let revision = "cac2be28bbe5167b1e7141dbb4168281554e8c711ba58a9f190a758b6b7c76c6";
+    let before = temp.vault_files();
+
+    for request in [
+        json!({"type": "edit", "title": "t", "changes": [
+            {"path": "private.md", "revision": revision, "content": "new\n"}]}),
+        json!({"type": "edit", "title": "t", "changes": [
+            {"path": "private.md", "content": "new\n"}]}),
+        json!({"type": "task", "path": "private.md", "revision": revision, "line": 4,
+               "evidence": ["a.md"]}),
+        json!({"type": "receipt", "title": "t", "path": "done.md", "content": "c",
+               "evidence": ["private.md"]}),
+        json!({"type": "receipt", "title": "t", "path": "private.md", "content": "c",
+               "evidence": ["a.md"]}),
+    ] {
+        let output = temp.run(&["propose"], &request.to_string());
+        assert_eq!(output.status.code(), Some(1), "{request}");
+        assert!(output.stdout.is_empty(), "{request}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(!error.contains("zzsecret"), "{error}");
+
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "propose", "arguments": request}});
+        let output = temp.run(&["mcp"], &format!("{message}\n"));
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert!(!reply.to_string().contains("zzsecret"), "{reply}");
+    }
+    assert_eq!(temp.vault_files(), before);
+}

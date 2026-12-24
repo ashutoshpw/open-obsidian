@@ -305,3 +305,35 @@ fn a_heading_line_counts_against_the_budget() {
     assert_eq!(passages[0].text, "# Heading");
     assert!(passages[0].clipped);
 }
+
+#[test]
+fn only_visibility_keeps_a_note_from_agents() {
+    for front in [
+        "visibility: private",
+        "Visibility: PRIVATE",
+        "\"visibility\": private",
+        "visibility: [team, private]",
+        "visibility: |\n  public",
+        "visibility: *level",
+        "{visibility: private}",
+        "  visibility: private",
+        "? visibility\n: private",
+    ] {
+        let note = format!("---\n{front}\n---\nx\n");
+        assert!(is_private(note.as_bytes(), false), "{front}");
+    }
+    for front in [
+        "visibility: public",
+        "status: retired",
+        "status: |\n  active",
+        "{status: archived}",
+        "title: private",
+    ] {
+        let note = format!("---\n{front}\n---\nx\n");
+        assert!(!is_private(note.as_bytes(), false), "{front}");
+    }
+    // Only the start of a large note was read, and its frontmatter does not end there.
+    assert!(is_private(b"---\ntitle: a\n", true));
+    assert!(!is_private(b"---\ntitle: a\n", false));
+    assert!(!is_private(b"# Heading\n", true));
+}

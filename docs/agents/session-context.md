@@ -17,9 +17,10 @@ openobsidian-cli context --vault "/path/to/vault" [--folder agent] [--budget 800
 The MCP tool `context` takes the same `folder` and `budget`.
 
 - A missing note or folder gives an empty section.
-- Frontmatter is not printed. A note with `status: retired`, `status: archived`,
-  `visibility: private`, or a `status` or `visibility` value that cannot be read, gives an empty
-  section and a warning. `supersedes` is not applied here: the three notes are read by name.
+- Frontmatter is not printed. A note with `status: retired`, `status: archived`, or a `status`
+  value that cannot be read, gives an empty section and a warning. A
+  [private note](read-access.md#private-notes) looks like a missing one. `supersedes` is not
+  applied here: the three notes are read by name.
 - `--budget` is the most characters of note text (default 8000). Labels, paths and markers are
   not counted. Short sections leave their share to longer ones. A shortened section is marked
   with the path to read.

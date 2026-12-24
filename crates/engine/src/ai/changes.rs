@@ -389,7 +389,7 @@ impl ProposalQueue {
         if change.state != ChangeState::Pending {
             return Err(invalid("this change was already decided"));
         }
-        let reader = VaultReader::open(session.root_path())?;
+        let reader = VaultReader::open_for_owner(session.root_path())?;
         let target = sha256_hex(change.content.as_bytes());
         let revision = if check_unchanged(&reader, &change.path, Some(&target)).is_ok() {
             target
@@ -430,7 +430,7 @@ impl ProposalQueue {
         if change.state != ChangeState::Pending {
             return Err(invalid("this change was already decided"));
         }
-        let reader = VaultReader::open(session.root_path())?;
+        let reader = VaultReader::open_for_owner(session.root_path())?;
         let target = sha256_hex(change.content.as_bytes());
         if check_unchanged(&reader, &change.path, Some(&target)).is_ok() {
             return Err(invalid(format!(
@@ -455,7 +455,7 @@ impl ProposalQueue {
         let ChangeState::Applied { revision } = change.state else {
             return Err(invalid("only an applied change can be undone"));
         };
-        let reader = VaultReader::open(session.root_path())?;
+        let reader = VaultReader::open_for_owner(session.root_path())?;
         let restored =
             check_unchanged(&reader, &change.path, change.base_revision.as_deref()).is_ok();
         if !restored {

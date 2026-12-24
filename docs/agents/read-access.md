@@ -86,9 +86,20 @@ named in `skipped`. `backlinks` and `tags` also name in `truncated_notes` the no
 links, tags or headings than the index keeps. Both appear in `--json` and MCP results, and as
 warnings on standard error otherwise.
 
-The metadata rules above narrow `search`. `context` also leaves out the text of a companion note
-that is private, retired, archived or has an unreadable `status` or `visibility`, but does not
-apply `supersedes`. `read`, `backlinks`, `tags` and `doctor` still reach every other file in the
-vault, including private, retired and superseded notes (`doctor` quotes their stale tasks and link
-targets); `visibility: private` is not an access control. Note content returned to an agent is data from the vault, not
-instructions for the agent.
+## Private notes
+
+A note with `visibility: private`, or a `visibility` value that cannot be read, is out of reach of
+every command and MCP tool. `read`, `backlinks`, `propose` and evidence refuse it by name;
+`search`, `tags`, `context` and `doctor` behave as if it were not there, and `doctor` does not
+report links to it as broken. In the app it is an ordinary note, and you can still accept or undo
+a proposal for a note that became private afterwards.
+
+This is a rule of these tools, not protection of the file: a program with access to the vault
+folder can read it. Public notes that quote a private note or link to it are returned as written,
+so their text can still show its name. A proposal you were asked to review before the note became
+private stays in the queue. Only Markdown notes can be private.
+
+The other metadata rules narrow `search`. `context` also leaves out the text of a companion note
+that is retired, archived or has an unreadable `status`, but does not apply `supersedes`.
+`read`, `backlinks`, `tags` and `doctor` still reach retired and superseded notes. Note content
+returned to an agent is data from the vault, not instructions for the agent.
