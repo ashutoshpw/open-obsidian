@@ -1,5 +1,8 @@
 //! Shared deterministic helpers for Rust migration tests.
 
+#[cfg(test)]
+mod retrieval_recall;
+
 /// A controllable monotonic clock for repeatable expiry and recovery tests.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FakeClock {
