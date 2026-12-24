@@ -14312,7 +14312,8 @@ function macOSOpenObsidianWindowBounds(child: ChildProcess, timeoutMs?: number):
   return {x: bounds[0] ?? 0, y: bounds[1] ?? 0, width: bounds[2] ?? 0, height: bounds[3] ?? 0};
 }
 
-async function scrollOpenObsidianInspectorToTop(child: ChildProcess, windowId: string): Promise<void> {
+// Positive notches scroll towards the top of the Inspector, negative notches towards the bottom.
+async function scrollOpenObsidianInspector(child: ChildProcess, windowId: string, notches: number): Promise<void> {
   if (process.platform === "linux") {
     const geometry = execFileSync("xdotool", ["getwindowgeometry", "--shell", windowId], {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]});
     const read = (key: string): number => Number(geometry.match(new RegExp(`^${key}=(\\d+)$`, "m"))?.[1] ?? NaN);
@@ -14321,15 +14322,16 @@ async function scrollOpenObsidianInspectorToTop(child: ChildProcess, windowId: s
     if (!(width > 0 && height > 0)) throw new Error(`Could not read Linux OpenObsidian window size for scrolling: ${geometry}`);
     execFileSync("xdotool", ["windowfocus", "--sync", windowId], {stdio: "ignore"});
     execFileSync("xdotool", ["mousemove", "--sync", "--window", windowId, String(Math.round(width / 2)), String(Math.round(height / 2))], {stdio: "ignore"});
-    execFileSync("xdotool", ["click", "--repeat", "60", "--delay", "20", "4"], {stdio: "ignore"});
+    execFileSync("xdotool", ["click", "--repeat", String(Math.abs(notches)), "--delay", "20", notches > 0 ? "4" : "5"], {stdio: "ignore"});
   } else if (process.platform === "darwin") {
     if (!child.pid) throw new Error("OpenObsidian did not expose its process id for scrolling");
     const swiftPath = join(workDirectory, "openobsidian-native-scroll-to-top.swift");
     await writeFile(swiftPath, `import CoreGraphics
 import Foundation
 
-guard CommandLine.arguments.count == 2, let processID = Int(CommandLine.arguments[1]) else {
-    fatalError("Expected the OpenObsidian process id")
+guard CommandLine.arguments.count == 3, let processID = Int(CommandLine.arguments[1]),
+      let notches = Int(CommandLine.arguments[2]) else {
+    fatalError("Expected the OpenObsidian process id and scroll notches")
 }
 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 let bounds = windows
@@ -14340,15 +14342,15 @@ guard let window = bounds else { fatalError("Could not find the OpenObsidian win
 let point = CGPoint(x: window.midX, y: window.midY)
 CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
 Thread.sleep(forTimeInterval: 0.1)
-for _ in 0..<60 {
-    guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 10, wheel2: 0, wheel3: 0) else {
+for _ in 0..<abs(notches) {
+    guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(notches > 0 ? 10 : -10), wheel2: 0, wheel3: 0) else {
         fatalError("Could not create a scroll event")
     }
     event.post(tap: .cghidEventTap)
     Thread.sleep(forTimeInterval: 0.02)
 }
 `);
-    execFileSync("swift", [swiftPath, String(child.pid)], {stdio: "ignore"});
+    execFileSync("swift", [swiftPath, String(child.pid), String(notches)], {stdio: "ignore"});
   } else {
     return;
   }
@@ -14364,7 +14366,9 @@ async function clickVisibleOpenObsidianControl(
   fallbackAnchorPhrase?: string,
 ): Promise<string> {
   // The note-list controls sit at the top of the Inspector, which earlier steps may have scrolled away.
-  if (controlName === "Refresh note list") await scrollOpenObsidianInspectorToTop(child, windowId);
+  if (controlName === "Refresh note list") {
+    await scrollOpenObsidianInspector(child, windowId, 60);
+  }
   const capture = await captureOpenObsidianScreenshot(windowId, child, "openobsidian-control-target");
   const tesseract = process.platform === "win32" ? "tesseract.exe" : "tesseract";
   const windowOcrSource = {kind: "window" as const, ocrPath: capture.ocrPngPath, imagePath: capture.windowPngPath, candidates: [] as string[]};
@@ -14579,7 +14583,7 @@ async function invokeNativeAccessibleControl(
       ? "save"
       : null;
   if (canvasTextEditAction && waitUntilEnabled && process.platform === "linux") {
-    return await clickLinuxCanvasTextEditButtonFromCiGeometry(windowId, canvasTextEditAction);
+    return await clickLinuxCanvasTextEditButtonFromCiGeometry(child, windowId, canvasTextEditAction);
   }
   if (canvasTextEditAction && waitUntilEnabled && process.platform === "darwin") {
     return await clickMacOsCanvasTextEditButtonFromCiGeometry(child, canvasTextEditAction);
@@ -15094,6 +15098,7 @@ async function clickMacOsCanvasNotePreviewFromCiGeometry(child: ChildProcess): P
 }
 
 async function clickLinuxCanvasTextEditButtonFromCiGeometry(
+  child: ChildProcess,
   windowId: string,
   action: "load" | "save",
 ): Promise<string> {
@@ -15105,13 +15110,26 @@ async function clickLinuxCanvasTextEditButtonFromCiGeometry(
     .split(/\r?\n/)
     .filter((line) => line.trim().length > 0).length;
   xdotool("mousemove", "--sync", "--window", windowId, "1", "1");
-  const bounds = await readOpenObsidianCiButtonBounds(
+  let bounds = await readOpenObsidianCiButtonBounds(
     controlName,
     diagnosticPrefix,
     undefined,
     diagnosticLogPath,
     afterLineCount,
   );
+  const windowHeight = Number(execFileSync("xdotool", ["getwindowgeometry", "--shell", windowId], {encoding: "utf8"})
+    .match(/^HEIGHT=(\d+)$/m)?.[1] ?? NaN);
+  for (let attempt = 0; attempt < 10 && bounds.bottom * bounds.pixelsPerPoint > windowHeight; attempt += 1) {
+    const beforeScroll = (await readFile(diagnosticLogPath, "utf8").catch(() => ""))
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0).length;
+    await scrollOpenObsidianInspector(child, windowId, -2);
+    xdotool("mousemove", "--sync", "--window", windowId, "1", "1");
+    bounds = await readOpenObsidianCiButtonBounds(controlName, diagnosticPrefix, undefined, diagnosticLogPath, beforeScroll);
+  }
+  if (!(bounds.bottom * bounds.pixelsPerPoint <= windowHeight)) {
+    throw new Error(`${controlName} stayed outside the OpenObsidian window after scrolling: ${bounds.diagnostic}`);
+  }
   const x = Math.round(((bounds.left + bounds.right) / 2) * bounds.pixelsPerPoint);
   const y = Math.round(((bounds.top + bounds.bottom) / 2) * bounds.pixelsPerPoint);
   xdotool("mousemove", "--sync", "--window", windowId, String(x), String(y));
@@ -15135,13 +15153,25 @@ async function clickMacOsCanvasTextEditButtonFromCiGeometry(
     .split(/\r?\n/)
     .filter((line) => line.trim().length > 0).length;
   await postMacOsPointerEvent(window.x + 5, window.y + macOSRunnerTitlebarHeightPoints + 5, false);
-  const bounds = await readOpenObsidianCiButtonBounds(
+  let bounds = await readOpenObsidianCiButtonBounds(
     controlName,
     diagnosticPrefix,
     undefined,
     diagnosticLogPath,
     afterLineCount,
   );
+  const isBelowWindow = () => macOSRunnerTitlebarHeightPoints + bounds.bottom > window.height;
+  for (let attempt = 0; attempt < 10 && isBelowWindow(); attempt += 1) {
+    const beforeScroll = (await readFile(diagnosticLogPath, "utf8").catch(() => ""))
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0).length;
+    await scrollOpenObsidianInspector(child, "", -2);
+    await postMacOsPointerEvent(window.x + 5, window.y + macOSRunnerTitlebarHeightPoints + 5, false);
+    bounds = await readOpenObsidianCiButtonBounds(controlName, diagnosticPrefix, undefined, diagnosticLogPath, beforeScroll);
+  }
+  if (isBelowWindow()) {
+    throw new Error(`${controlName} stayed outside the OpenObsidian window after scrolling: ${bounds.diagnostic}`);
+  }
   const x = Math.round(window.x + (bounds.left + bounds.right) / 2);
   const y = Math.round(window.y + macOSRunnerTitlebarHeightPoints + (bounds.top + bounds.bottom) / 2);
   await postMacOsPointerEvent(x, y, true);
