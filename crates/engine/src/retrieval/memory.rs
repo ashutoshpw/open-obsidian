@@ -2,7 +2,7 @@
 
 use super::SearchOptions;
 use crate::reader::ReaderNote;
-use openobsidian_doc::{MarkdownPropertySource, MarkdownSource, YamlValue};
+use openobsidian_doc::{MarkdownPropertySource, MarkdownSource, SourceSpan, YamlValue};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// A note with the frontmatter facts retrieval uses.
@@ -125,24 +125,25 @@ fn parse(source: &ReaderNote) -> Note<'_> {
         .content
         .get(bounds.content.start..bounds.content.end)
         .unwrap_or_default();
-    // The parser does not look inside a frontmatter written as one flow mapping, as explicit
-    // `?` keys, or indented as a whole.
-    let opaque = front
-        .lines()
-        .find(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
-        .is_some_and(|line| line.starts_with(['{', '?', ' ', '\t']));
-    let lowercase = front.to_lowercase();
-    note.private = opaque && lowercase.contains("visibility");
-    note.retired = opaque && lowercase.contains("status");
+    // A key written in a form the parser does not read (flow, explicit `?`, anchored, tagged,
+    // merged or indented) may name anything the frontmatter mentions.
+    let properties = markdown.frontmatter_properties();
+    if has_unread_key(source.content.as_bytes(), bounds.content, &properties) {
+        let lowercase = front.to_lowercase();
+        // An escape can spell a word that the text does not show.
+        let mentions = |word: &str| lowercase.contains(word) || lowercase.contains('\\');
+        note.private = mentions("visibility");
+        note.retired = mentions("status");
+    }
     // The source spans still show a value the YAML projection cannot, so a marker in an
     // unsupported form hides the note rather than exposing it.
-    for property in markdown.frontmatter_properties() {
-        if hides_by_source(&source.content, bounds.content.end, &property) {
+    for property in &properties {
+        if hides_by_source(&source.content, bounds.content.end, property) {
             hide(&mut note, &property.key);
         }
     }
     // Read from the source too, so the label stays when the YAML cannot be projected.
-    note.untrusted = markdown.frontmatter_properties().iter().any(|property| {
+    note.untrusted = properties.iter().any(|property| {
         property.key.eq_ignore_ascii_case("trust")
             && source
                 .content
@@ -174,6 +175,49 @@ fn parse(source: &ReaderNote) -> Note<'_> {
         }
     }
     note
+}
+
+/// True when an unindented frontmatter line is not a plain `key:` entry or a list item under one,
+/// or the whole mapping is indented.
+fn has_unread_key(bytes: &[u8], front: SourceSpan, properties: &[MarkdownPropertySource]) -> bool {
+    let mut start = front.start;
+    let mut first = true;
+    for line in bytes
+        .get(front.start..front.end)
+        .unwrap_or_default()
+        .split(|byte| matches!(byte, b'\n' | b'\r'))
+    {
+        let span = start..start + line.len();
+        start = span.end + 1;
+        let trimmed = line.trim_ascii_start();
+        if trimmed.is_empty() || trimmed.starts_with(b"#") {
+            continue;
+        }
+        let was_first = std::mem::take(&mut first);
+        if line.starts_with(b" ") || line.starts_with(b"\t") {
+            if was_first {
+                return true;
+            }
+            continue;
+        }
+        if !was_first && (line == b"-" || line.starts_with(b"- ")) {
+            continue;
+        }
+        let plain = properties.iter().any(|property| {
+            span.contains(&property.key_span.start)
+                && bytes
+                    .get(property.key_span.start..property.key_span.end)
+                    .is_some_and(|key| {
+                        !key.first()
+                            .is_some_and(|first| b"?:&!*{}[]<>|%@`,".contains(first))
+                            && !key.contains(&b'\\')
+                    })
+        });
+        if !plain {
+            return true;
+        }
+    }
+    false
 }
 
 /// Records that the value of a restricting key hides the note.

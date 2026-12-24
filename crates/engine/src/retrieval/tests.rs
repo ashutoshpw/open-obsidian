@@ -318,6 +318,18 @@ fn only_visibility_keeps_a_note_from_agents() {
         "{visibility: private}",
         "  visibility: private",
         "? visibility\n: private",
+        "title: Payroll\n? visibility\n: private",
+        "title: a\n?\n  visibility\n: private",
+        "title: a\r? visibility\r: private",
+        "&a visibility: private",
+        "title: a\n&a visibility: private",
+        "!!str visibility: private",
+        "title: a\n!!str visibility: private",
+        "k: &k visibility\n*k : private",
+        "base: &b\n  visibility: private\n<<: *b",
+        "title: a\n{visibility: private}",
+        "title: a\n? \"visib\\x69lity\"\n: private",
+        "- visibility: private",
     ] {
         let note = format!("---\n{front}\n---\nx\n");
         assert!(is_private(note.as_bytes(), false), "{front}");
@@ -328,6 +340,9 @@ fn only_visibility_keeps_a_note_from_agents() {
         "status: |\n  active",
         "{status: archived}",
         "title: private",
+        "title: a\ntags:\n- visibility\n# ? visibility",
+        "title: a\nsummary: |\n  ? visibility",
+        "title: a\n? status\n: retired",
     ] {
         let note = format!("---\n{front}\n---\nx\n");
         assert!(!is_private(note.as_bytes(), false), "{front}");
