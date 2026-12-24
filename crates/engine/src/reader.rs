@@ -4,6 +4,7 @@
 //! run write recovery. Application and repository metadata folders are never listed or read.
 
 use crate::index::{VaultIndex, slash_path};
+use crate::retrieval::{Passage, SearchOptions, is_excluded, search_passages};
 use openobsidian_vault::{VaultBoundedRead, VaultError, VaultRoot};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -35,6 +36,14 @@ pub struct ReaderNote {
     /// SHA-256 of the returned bytes.
     pub revision_sha256: String,
     pub content: String,
+}
+
+/// Ranked passages and the files the search could not read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VaultSearch {
+    pub passages: Vec<Passage>,
+    /// Notes and folders (with a trailing `/`) that were not searched, sorted.
+    pub skipped: Vec<String>,
 }
 
 /// A vault opened for reading only.
@@ -75,6 +84,31 @@ impl VaultReader {
             .map(|path| slash_path(&path))
     }
 
+    /// Searches the readable notes by passage; see [`search_passages`] for what is left out.
+    pub fn search(
+        &self,
+        query: &str,
+        options: &SearchOptions,
+    ) -> Result<VaultSearch, VaultReaderError> {
+        let mut files = Vec::new();
+        let mut skipped = Vec::new();
+        list_files(self.root.path(), Path::new(""), &mut files, &mut skipped)?;
+        let mut notes = Vec::new();
+        for path in files.into_iter().filter(|path| is_note(path)) {
+            match self.read(&path) {
+                Ok(note) => notes.push(note),
+                Err(_) => skipped.push(path),
+            }
+        }
+        // Do not name what the caller asked to leave out.
+        skipped.retain(|path| !is_excluded(path.trim_end_matches('/'), &options.exclude));
+        skipped.sort();
+        Ok(VaultSearch {
+            passages: search_passages(&notes, query, options),
+            skipped,
+        })
+    }
+
     /// Indexes the readable files of the vault. Symlinks are not followed.
     ///
     /// Notes that are too large, unreadable or not UTF-8 are listed in [`VaultIndex::skipped`],
@@ -84,13 +118,7 @@ impl VaultReader {
         let mut unread = Vec::new();
         list_files(self.root.path(), Path::new(""), &mut files, &mut unread)?;
         let mut notes = Vec::new();
-        for path in &files {
-            let is_note = Path::new(path)
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
-            if !is_note {
-                continue;
-            }
+        for path in files.iter().filter(|path| is_note(path)) {
             match self
                 .root
                 .read_regular_file_bounded(path, MAX_READER_FILE_BYTES as u64)
@@ -121,6 +149,12 @@ impl VaultReader {
         }
         Ok(relative.to_path_buf())
     }
+}
+
+fn is_note(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
 }
 
 /// True when any component names `.git`, `.trash` or an `.obsidian` / `.obsidian-*` folder.

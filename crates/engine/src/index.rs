@@ -519,7 +519,7 @@ fn strip_block_indent(line: &str) -> Option<&str> {
     (line.len() - trimmed.len() <= 3).then_some(trimmed)
 }
 
-fn opening_fence(line: &str) -> Option<(char, usize)> {
+pub(crate) fn opening_fence(line: &str) -> Option<(char, usize)> {
     let trimmed = strip_block_indent(line)?;
     let marker = trimmed.chars().next()?;
     if marker != '`' && marker != '~' {
@@ -536,7 +536,7 @@ fn opening_fence(line: &str) -> Option<(char, usize)> {
     Some((marker, length))
 }
 
-fn is_closing_fence(line: &str, marker: char, minimum_length: usize) -> bool {
+pub(crate) fn is_closing_fence(line: &str, marker: char, minimum_length: usize) -> bool {
     let Some(trimmed) = strip_block_indent(line) else {
         return false;
     };
@@ -545,7 +545,7 @@ fn is_closing_fence(line: &str, marker: char, minimum_length: usize) -> bool {
     length >= minimum_length && rest.trim().is_empty()
 }
 
-fn atx_heading(line: &str) -> Option<(u8, &str)> {
+pub(crate) fn atx_heading(line: &str) -> Option<(u8, &str)> {
     let trimmed = strip_block_indent(line)?;
     let level = trimmed.bytes().take_while(|byte| *byte == b'#').count();
     if !(1..=6).contains(&level) {
