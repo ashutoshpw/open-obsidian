@@ -121,3 +121,19 @@ fn files_that_cannot_be_checked_are_named_and_nothing_is_written() {
     names.sort();
     assert_eq!(names, ["a.md", "bad.md", "big.bin"]);
 }
+
+#[test]
+fn links_to_private_notes_are_not_unresolved_however_they_are_spelled() {
+    let private = "---\nvisibility: private\n---\n";
+    let links = "[[Payroll]] [[payroll.MD]] [[UP.md]] [[up.MD]] [[sub/../Secret Plan]] \
+                 [[sub//Deep Note]] [c](./sub/./Deep%20Note.md) [[Secret Plan ]] \
+                 [d](Secret%20Plan.md?x) [[gone]]\n";
+    let temp = TempTree::new(&[
+        ("pub.md", links),
+        ("Payroll.MD", private),
+        ("UP.MD", private),
+        ("Secret Plan.md", private),
+        ("sub/Deep Note.md", private),
+    ]);
+    assert_eq!(temp.doctor().unresolved_links, [issue("pub.md", 1, "gone")]);
+}

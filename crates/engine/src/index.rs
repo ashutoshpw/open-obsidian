@@ -179,10 +179,7 @@ impl VaultIndex {
         let paths: Vec<String> = private.iter().cloned().collect();
         let resolver = LinkResolver::new(&paths);
         // Spellings the resolver rejects that the person may still have meant as the note.
-        let names: Vec<String> = paths
-            .iter()
-            .map(|path| loose_name(path).to_owned() + "/")
-            .collect();
+        let names: Vec<String> = paths.iter().map(|path| loose_name(path)).collect();
         for note in self.notes.values_mut() {
             let before = note.links.len();
             let source = &note.path;
@@ -193,15 +190,7 @@ impl VaultIndex {
                     resolver.resolve_target(&link.target, source)
                         == IndexedLinkResolution::Unresolved
                 }
-                IndexedLinkResolution::Unresolved => {
-                    let target = normalize_target(&link.target).to_lowercase();
-                    let target = loose_name(&target).to_owned() + "/";
-                    !names.iter().any(|name| {
-                        name.to_lowercase()
-                            .strip_suffix(&target)
-                            .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
-                    })
-                }
+                IndexedLinkResolution::Unresolved => !may_name(&link.target, &names),
             });
             if note.links.len() != before {
                 self.linked_private.insert(note.path.clone());
@@ -765,10 +754,42 @@ fn candidate_paths(target: &str, current_path: &str) -> Vec<String> {
     candidates
 }
 
-/// A path or link target without leading `./`, `../` and `/`, or the `.md` extension.
-fn loose_name(path: &str) -> &str {
-    let path = path.trim_start_matches(['.', '/']);
-    path.strip_suffix(".md").unwrap_or(path)
+/// True when a link target, however it is spelled, ends one of the loose names. It is read
+/// percent-decoded and as written, with and without a `?` query.
+fn may_name(target: &str, names: &[String]) -> bool {
+    [normalize_target(target).as_str(), target]
+        .into_iter()
+        .flat_map(|spelling| [Some(spelling), spelling.split('?').next()])
+        .flatten()
+        .map(loose_name)
+        .filter(|wanted| !wanted.is_empty())
+        .any(|wanted| {
+            names.iter().any(|name| {
+                name.strip_suffix(&wanted)
+                    .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+            })
+        })
+}
+
+/// A path or link target in lowercase, without the `.md` extension, `.` and `..` steps, empty
+/// segments or spaces around its segments.
+fn loose_name(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    let path = path.to_lowercase().replace('\\', "/");
+    for part in path.split('/').map(str::trim) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    let name = parts.join("/");
+    name.strip_suffix(".md")
+        .unwrap_or(&name)
+        .trim_end()
+        .to_owned()
 }
 
 fn basename_without_extension(path: &str) -> &str {
