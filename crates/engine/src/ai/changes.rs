@@ -1,0 +1,639 @@
+//! Proposed changes: stored in the app-data directory, applied only when a person accepts them.
+//!
+//! [`ProposalQueue::propose`] reads the vault and writes one file in app data; the vault is not
+//! touched. [`ProposalQueue::apply`] and [`ProposalQueue::undo`] write through [`VaultSession`],
+//! so they are revision-checked and journalled, and refuse a file that changed in the meantime.
+
+use crate::VaultSession;
+use crate::index::{is_closing_fence, opening_fence};
+use crate::reader::{MAX_READER_FILE_BYTES, VaultReader, VaultReaderError};
+use openobsidian_vault::{VaultError, VaultWriteRequest};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Most files one proposal may change.
+pub const MAX_PROPOSAL_FILES: usize = 20;
+/// Most bytes of current and proposed text one proposal may hold.
+pub const MAX_PROPOSAL_BYTES: usize = 8 * 1024 * 1024;
+/// Most proposals with undecided changes a queue accepts.
+pub const MAX_PENDING_PROPOSALS: usize = 100;
+/// JSON escaping can grow text at most sixfold.
+const MAX_PROPOSAL_FILE_BYTES: u64 = 6 * MAX_PROPOSAL_BYTES as u64 + 1024 * 1024;
+const MAX_TITLE_CHARS: usize = 200;
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+/// Why a proposal could not be made, shown, applied or undone.
+#[derive(Debug, thiserror::Error)]
+pub enum ProposalError {
+    #[error("invalid proposal: {0}")]
+    Invalid(String),
+    #[error("{0} changed since it was last read; nothing was written")]
+    Stale(String),
+    #[error(transparent)]
+    Read(#[from] VaultReaderError),
+    #[error(transparent)]
+    Vault(#[from] VaultError),
+    #[error("proposal storage failed: {0}")]
+    Storage(#[from] io::Error),
+}
+
+fn invalid(reason: impl Into<String>) -> ProposalError {
+    ProposalError::Invalid(reason.into())
+}
+
+/// What a client asks for.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProposalRequest {
+    /// New contents for existing or new notes.
+    Edit {
+        title: String,
+        changes: Vec<EditRequest>,
+    },
+    /// Check off one open task, backed by evidence.
+    CompleteTask {
+        path: String,
+        /// Revision the client read.
+        revision: String,
+        /// One-based line of the `- [ ]` item.
+        line: usize,
+        evidence: Vec<String>,
+    },
+    /// A new note recording what was done, backed by evidence.
+    Receipt {
+        title: String,
+        path: String,
+        content: String,
+        evidence: Vec<String>,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EditRequest {
+    pub path: String,
+    /// Revision the client read; `None` creates a note that must not exist.
+    pub revision: Option<String>,
+    /// The whole new text of the note.
+    pub content: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProposalKind {
+    Edit,
+    Task,
+    Receipt,
+}
+
+impl ProposalKind {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Edit => "edit",
+            Self::Task => "task",
+            Self::Receipt => "receipt",
+        }
+    }
+}
+
+/// Where one file change stands.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ChangeState {
+    Pending,
+    Rejected,
+    /// Written to the vault, leaving the file at this revision.
+    Applied {
+        revision: String,
+    },
+    Undone,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProposedChange {
+    /// Slash-separated vault-relative path of a Markdown note.
+    pub path: String,
+    /// Revision the change was proposed against; `None` for a new note.
+    pub base_revision: Option<String>,
+    /// Text at `base_revision`, kept for the diff and for undo.
+    pub base_content: String,
+    pub content: String,
+    pub state: ChangeState,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Proposal {
+    pub id: String,
+    pub kind: ProposalKind,
+    pub title: String,
+    pub created_unix_ms: u64,
+    /// Vault files that back a task completion or receipt.
+    pub evidence: Vec<String>,
+    pub changes: Vec<ProposedChange>,
+}
+
+/// The queued proposals, newest first, and the queue files that could not be read.
+#[derive(Debug, Default)]
+pub struct ProposalList {
+    pub proposals: Vec<Proposal>,
+    pub unreadable: Vec<String>,
+}
+
+/// The proposals of one vault.
+#[derive(Clone, Debug)]
+pub struct ProposalQueue {
+    directory: PathBuf,
+}
+
+impl ProposalQueue {
+    /// A queue under the vault's app-data directory. Nothing is created until a proposal is.
+    pub fn new(app_data_root: impl AsRef<Path>) -> Self {
+        Self {
+            directory: app_data_root.as_ref().join("proposals"),
+        }
+    }
+
+    /// Where the queue files are.
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    /// Checks a request against the vault and queues it. The vault is only read.
+    pub fn propose(
+        &self,
+        reader: &VaultReader,
+        request: ProposalRequest,
+    ) -> Result<Proposal, ProposalError> {
+        let (kind, title, evidence, changes) = match request {
+            ProposalRequest::Edit { title, changes } => {
+                let changes = changes
+                    .into_iter()
+                    .map(|change| edit(reader, change))
+                    .collect::<Result<Vec<_>, _>>()?;
+                (ProposalKind::Edit, title, Vec::new(), changes)
+            }
+            ProposalRequest::CompleteTask {
+                path,
+                revision,
+                line,
+                evidence,
+            } => {
+                let evidence = checked_evidence(reader, &evidence)?;
+                let path = note_path(&path)?;
+                let note = reader.read(&path)?;
+                let content = complete_task(&note.content, line)?;
+                let change = edit(
+                    reader,
+                    EditRequest {
+                        path,
+                        revision: Some(revision),
+                        content,
+                    },
+                )?;
+                let title = format!("Complete task at {}:{line}", change.path);
+                (ProposalKind::Task, title, evidence, vec![change])
+            }
+            ProposalRequest::Receipt {
+                title,
+                path,
+                content,
+                evidence,
+            } => {
+                let evidence = checked_evidence(reader, &evidence)?;
+                let list: String = evidence.iter().map(|path| format!("- {path}\n")).collect();
+                let content = format!("{}\n\n## Evidence\n\n{list}", content.trim_end());
+                let change = edit(
+                    reader,
+                    EditRequest {
+                        path,
+                        revision: None,
+                        content,
+                    },
+                )?;
+                (ProposalKind::Receipt, title, evidence, vec![change])
+            }
+        };
+
+        let title = title.trim().to_owned();
+        if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
+            return Err(invalid(format!(
+                "a title of 1 to {MAX_TITLE_CHARS} characters is required"
+            )));
+        }
+        if changes.is_empty() || changes.len() > MAX_PROPOSAL_FILES {
+            return Err(invalid(format!(
+                "a proposal changes 1 to {MAX_PROPOSAL_FILES} files"
+            )));
+        }
+        let mut paths = BTreeSet::new();
+        if !changes
+            .iter()
+            .all(|change| paths.insert(change.path.to_lowercase()))
+        {
+            return Err(invalid("a file is named twice"));
+        }
+        let size: usize = changes
+            .iter()
+            .map(|change| change.base_content.len() + change.content.len())
+            .sum();
+        if size > MAX_PROPOSAL_BYTES {
+            return Err(invalid(format!(
+                "the proposal holds more than {MAX_PROPOSAL_BYTES} bytes of text"
+            )));
+        }
+        let pending = self
+            .list()?
+            .proposals
+            .iter()
+            .filter(|proposal| {
+                proposal
+                    .changes
+                    .iter()
+                    .any(|change| change.state == ChangeState::Pending)
+            })
+            .count();
+        if pending >= MAX_PENDING_PROPOSALS {
+            return Err(invalid(format!(
+                "{MAX_PENDING_PROPOSALS} proposals already await review"
+            )));
+        }
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let created_unix_ms = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
+        let proposal = Proposal {
+            id: format!(
+                "{created_unix_ms}-{}-{}",
+                std::process::id(),
+                NEXT_ID.fetch_add(1, Ordering::Relaxed)
+            ),
+            kind,
+            title,
+            created_unix_ms,
+            evidence,
+            changes,
+        };
+        self.save(&proposal)?;
+        Ok(proposal)
+    }
+
+    pub fn list(&self) -> Result<ProposalList, ProposalError> {
+        let mut list = ProposalList::default();
+        let entries = match fs::read_dir(&self.directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(list),
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_suffix(".json") else {
+                continue;
+            };
+            match self.load(id) {
+                Ok(proposal) => list.proposals.push(proposal),
+                Err(error) => list.unreadable.push(format!("{name}: {error}")),
+            }
+        }
+        list.proposals
+            .sort_by(|a, b| (b.created_unix_ms, &b.id).cmp(&(a.created_unix_ms, &a.id)));
+        list.unreadable.sort();
+        Ok(list)
+    }
+
+    pub fn load(&self, id: &str) -> Result<Proposal, ProposalError> {
+        let file = fs::File::open(self.file(id)?)?;
+        let mut bytes = Vec::new();
+        file.take(MAX_PROPOSAL_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_PROPOSAL_FILE_BYTES {
+            return Err(invalid("the queue file is too large"));
+        }
+        serde_json::from_slice(&bytes)
+            .ok()
+            .and_then(|value| decode(&value))
+            .filter(|proposal| proposal.id == id)
+            .ok_or_else(|| invalid("the queue file is damaged"))
+    }
+
+    /// Writes one accepted change to the vault. `shown` is the proposal the person reviewed; it
+    /// is refused if the queued one no longer matches it, or if the file changed since it was
+    /// proposed.
+    pub fn apply(
+        &self,
+        session: &VaultSession,
+        shown: &Proposal,
+        index: usize,
+    ) -> Result<(), ProposalError> {
+        let (mut proposal, change) = self.reviewed(shown, index)?;
+        if change.state != ChangeState::Pending {
+            return Err(invalid("this change was already decided"));
+        }
+        let reader = VaultReader::open(session.root_path())?;
+        check_unchanged(&reader, &change.path, change.base_revision.as_deref())?;
+        let revision = match change.base_revision {
+            Some(base) => {
+                session
+                    .write(VaultWriteRequest {
+                        relative_path: PathBuf::from(&change.path),
+                        expected_revision_sha256: Some(base),
+                        bytes: change.content.into_bytes(),
+                    })?
+                    .read
+                    .revision_sha256
+            }
+            None => {
+                session
+                    .create_note(&change.path, change.content.as_bytes())?
+                    .read
+                    .revision_sha256
+            }
+        };
+        proposal.changes[index].state = ChangeState::Applied { revision };
+        self.save(&proposal)
+    }
+
+    /// Declines one change. The vault is not touched.
+    pub fn reject(&self, shown: &Proposal, index: usize) -> Result<(), ProposalError> {
+        let (mut proposal, change) = self.reviewed(shown, index)?;
+        if change.state != ChangeState::Pending {
+            return Err(invalid("this change was already decided"));
+        }
+        proposal.changes[index].state = ChangeState::Rejected;
+        self.save(&proposal)
+    }
+
+    /// Reverses an applied change: restores the earlier text, or moves a created note to the
+    /// vault's `.trash`. Refused if the file changed since it was applied.
+    pub fn undo(
+        &self,
+        session: &VaultSession,
+        shown: &Proposal,
+        index: usize,
+    ) -> Result<(), ProposalError> {
+        let (mut proposal, change) = self.reviewed(shown, index)?;
+        let ChangeState::Applied { revision } = change.state else {
+            return Err(invalid("only an applied change can be undone"));
+        };
+        let reader = VaultReader::open(session.root_path())?;
+        check_unchanged(&reader, &change.path, Some(&revision))?;
+        if change.base_revision.is_some() {
+            session.write(VaultWriteRequest {
+                relative_path: PathBuf::from(&change.path),
+                expected_revision_sha256: Some(revision),
+                bytes: change.base_content.into_bytes(),
+            })?;
+        } else {
+            session.trash_note(&change.path, &revision)?;
+        }
+        proposal.changes[index].state = ChangeState::Undone;
+        self.save(&proposal)
+    }
+
+    /// The queued proposal, provided the change still is what the person was shown.
+    fn reviewed(
+        &self,
+        shown: &Proposal,
+        index: usize,
+    ) -> Result<(Proposal, ProposedChange), ProposalError> {
+        let proposal = self.load(&shown.id)?;
+        match (proposal.changes.get(index), shown.changes.get(index)) {
+            (Some(queued), Some(seen))
+                if queued.path == seen.path
+                    && queued.base_revision == seen.base_revision
+                    && queued.base_content == seen.base_content
+                    && queued.content == seen.content =>
+            {
+                let change = queued.clone();
+                Ok((proposal, change))
+            }
+            _ => Err(invalid(
+                "the queued proposal differs from the one shown; review it again",
+            )),
+        }
+    }
+
+    fn file(&self, id: &str) -> Result<PathBuf, ProposalError> {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+            return Err(invalid("not a proposal id"));
+        }
+        Ok(self.directory.join(format!("{id}.json")))
+    }
+
+    /// Replaces the queue file in one step, so a reader never sees part of it.
+    fn save(&self, proposal: &Proposal) -> Result<(), ProposalError> {
+        let target = self.file(&proposal.id)?;
+        fs::create_dir_all(&self.directory)?;
+        let temporary = target.with_extension(format!("{}.tmp", std::process::id()));
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(encode(proposal).to_string().as_bytes())?;
+        file.sync_all()?;
+        fs::rename(temporary, target)?;
+        Ok(())
+    }
+}
+
+/// A Markdown note path with forward slashes. Hidden folders are checked by the reader.
+fn note_path(path: &str) -> Result<String, ProposalError> {
+    let path = path.replace('\\', "/");
+    let is_note = Path::new(&path)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
+    if !is_note {
+        return Err(invalid(format!("only .md notes can be changed: {path}")));
+    }
+    Ok(path)
+}
+
+/// Checks one requested change against the file as it is now.
+fn edit(reader: &VaultReader, request: EditRequest) -> Result<ProposedChange, ProposalError> {
+    let path = note_path(&request.path)?;
+    if request.content.len() > MAX_READER_FILE_BYTES {
+        return Err(invalid(format!("the new text of {path} is too large")));
+    }
+    let (path, base_content) = match &request.revision {
+        None => {
+            if !reader.is_missing(&path) {
+                // Refuses a hidden path before saying anything about it.
+                reader.resolve(&path)?;
+                return Err(invalid(format!(
+                    "{path} exists; give the revision you read to change it"
+                )));
+            }
+            (reader.new_file_path(&path)?, String::new())
+        }
+        Some(revision) => {
+            let note = reader.read(&path)?;
+            if note.revision_sha256 != *revision {
+                return Err(ProposalError::Stale(note.path));
+            }
+            if note.content == request.content {
+                return Err(invalid(format!("{} would not change", note.path)));
+            }
+            (note.path, note.content)
+        }
+    };
+    Ok(ProposedChange {
+        path,
+        base_revision: request.revision,
+        base_content,
+        content: request.content,
+        state: ChangeState::Pending,
+    })
+}
+
+/// Fails unless the file is exactly at `revision`, or is absent when `revision` is `None`. The
+/// path is checked again here because the queue is a file that others could edit.
+fn check_unchanged(
+    reader: &VaultReader,
+    path: &str,
+    revision: Option<&str>,
+) -> Result<(), ProposalError> {
+    note_path(path)?;
+    let unchanged = match revision {
+        Some(revision) => match reader.read(path) {
+            Ok(note) => note.path == path && note.revision_sha256 == revision,
+            Err(error @ VaultReaderError::Refused(_)) => return Err(error.into()),
+            Err(_) => false,
+        },
+        None => reader.is_missing(path) && reader.new_file_path(path)? == path,
+    };
+    if unchanged {
+        Ok(())
+    } else {
+        Err(ProposalError::Stale(path.to_owned()))
+    }
+}
+
+fn checked_evidence(
+    reader: &VaultReader,
+    evidence: &[String],
+) -> Result<Vec<String>, ProposalError> {
+    if evidence.is_empty() || evidence.len() > MAX_PROPOSAL_FILES {
+        return Err(invalid(format!(
+            "1 to {MAX_PROPOSAL_FILES} evidence files are required"
+        )));
+    }
+    evidence
+        .iter()
+        .map(|path| Ok(reader.resolve(path)?))
+        .collect()
+}
+
+/// `content` with the open task on the one-based `line` checked off and nothing else changed.
+fn complete_task(content: &str, line: usize) -> Result<String, ProposalError> {
+    let not_a_task = || invalid(format!("line {line} is not an open task"));
+    let mut lines: Vec<String> = content.split_inclusive('\n').map(str::to_owned).collect();
+    let index = line.checked_sub(1).ok_or_else(not_a_task)?;
+    let mut fence = None;
+    for text in lines.iter().take(index) {
+        let text = text.trim_end_matches(['\r', '\n']);
+        if let Some((marker, length)) = fence {
+            if is_closing_fence(text, marker, length) {
+                fence = None;
+            }
+        } else {
+            fence = opening_fence(text);
+        }
+    }
+    let target = lines.get_mut(index).ok_or_else(not_a_task)?;
+    let item = target.trim_start();
+    let digits = item.len() - item.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let after_marker = if digits > 0 {
+        item[digits..].strip_prefix(['.', ')'])
+    } else {
+        item.strip_prefix(['-', '*', '+'])
+    };
+    let boxed = after_marker
+        .filter(|rest| rest.starts_with([' ', '\t']))
+        .map(str::trim_start)
+        .filter(|rest| fence.is_none() && rest.starts_with("[ ]"))
+        .ok_or_else(not_a_task)?;
+    let space = target.len() - boxed.len() + 1;
+    target.replace_range(space..=space, "x");
+    Ok(lines.concat())
+}
+
+fn encode(proposal: &Proposal) -> Value {
+    let changes: Vec<Value> = proposal
+        .changes
+        .iter()
+        .map(|change| {
+            let (state, applied_revision) = match &change.state {
+                ChangeState::Pending => ("pending", None),
+                ChangeState::Rejected => ("rejected", None),
+                ChangeState::Applied { revision } => ("applied", Some(revision)),
+                ChangeState::Undone => ("undone", None),
+            };
+            json!({
+                "path": change.path,
+                "base_revision": change.base_revision,
+                "base_content": change.base_content,
+                "content": change.content,
+                "state": state,
+                "applied_revision": applied_revision,
+            })
+        })
+        .collect();
+    json!({
+        "id": proposal.id,
+        "kind": proposal.kind.name(),
+        "title": proposal.title,
+        "created_unix_ms": proposal.created_unix_ms,
+        "evidence": proposal.evidence,
+        "changes": changes,
+    })
+}
+
+fn decode(value: &Value) -> Option<Proposal> {
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    let kind = [
+        ProposalKind::Edit,
+        ProposalKind::Task,
+        ProposalKind::Receipt,
+    ]
+    .into_iter()
+    .find(|kind| value["kind"] == kind.name())?;
+    let changes = value["changes"]
+        .as_array()?
+        .iter()
+        .map(|change| {
+            let state = match change["state"].as_str()? {
+                "pending" => ChangeState::Pending,
+                "rejected" => ChangeState::Rejected,
+                "applied" => ChangeState::Applied {
+                    revision: text(&change["applied_revision"])?,
+                },
+                "undone" => ChangeState::Undone,
+                _ => return None,
+            };
+            Some(ProposedChange {
+                path: text(&change["path"])?,
+                base_revision: match &change["base_revision"] {
+                    Value::Null => None,
+                    revision => Some(text(revision)?),
+                },
+                base_content: text(&change["base_content"])?,
+                content: text(&change["content"])?,
+                state,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Proposal {
+        id: text(&value["id"])?,
+        kind,
+        title: text(&value["title"])?,
+        created_unix_ms: value["created_unix_ms"].as_u64()?,
+        evidence: value["evidence"]
+            .as_array()?
+            .iter()
+            .map(text)
+            .collect::<Option<Vec<_>>>()?,
+        changes,
+    })
+}
+
+#[cfg(test)]
+mod tests;

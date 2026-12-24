@@ -1,0 +1,294 @@
+use super::*;
+
+struct TempTree(PathBuf);
+
+impl TempTree {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "openobsidian-changes-{}-{}",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, Ordering::Relaxed),
+        ));
+        fs::create_dir_all(path.join("vault")).unwrap();
+        let temp = Self(path);
+        for (relative, contents) in files {
+            temp.write(relative, contents);
+        }
+        temp
+    }
+
+    fn write(&self, relative: &str, contents: &str) {
+        let file = self.0.join("vault").join(relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, contents).unwrap();
+    }
+
+    fn text(&self, relative: &str) -> String {
+        fs::read_to_string(self.0.join("vault").join(relative)).unwrap()
+    }
+
+    fn exists(&self, relative: &str) -> bool {
+        self.0.join("vault").join(relative).exists()
+    }
+
+    fn reader(&self) -> VaultReader {
+        VaultReader::open(self.0.join("vault")).unwrap()
+    }
+
+    fn session(&self) -> VaultSession {
+        VaultSession::open(self.0.join("vault"), self.0.join("data")).unwrap()
+    }
+
+    fn queue(&self) -> ProposalQueue {
+        ProposalQueue::new(self.0.join("data"))
+    }
+
+    fn revision(&self, relative: &str) -> Option<String> {
+        Some(self.reader().read(relative).unwrap().revision_sha256)
+    }
+
+    fn propose(&self, request: ProposalRequest) -> Result<Proposal, ProposalError> {
+        self.queue().propose(&self.reader(), request)
+    }
+
+    fn edit(&self, changes: &[(&str, Option<String>, &str)]) -> Result<Proposal, ProposalError> {
+        self.propose(ProposalRequest::Edit {
+            title: "change".to_owned(),
+            changes: changes
+                .iter()
+                .map(|(path, revision, content)| EditRequest {
+                    path: (*path).to_owned(),
+                    revision: revision.clone(),
+                    content: (*content).to_owned(),
+                })
+                .collect(),
+        })
+    }
+}
+
+impl Drop for TempTree {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn state(temp: &TempTree, id: &str, index: usize) -> ChangeState {
+    temp.queue().load(id).unwrap().changes[index].state.clone()
+}
+
+#[test]
+fn proposing_leaves_the_vault_alone_and_accepting_writes_each_file() {
+    let temp = TempTree::new(&[("a.md", "old\r\n")]);
+    let proposal = temp
+        .edit(&[
+            ("a.md", temp.revision("a.md"), "new\r\n"),
+            ("sub/b.md", None, "created\n"),
+        ])
+        .unwrap();
+    assert_eq!(temp.text("a.md"), "old\r\n");
+    assert!(!temp.exists("sub"));
+    assert_eq!(
+        temp.queue().list().unwrap().proposals,
+        std::slice::from_ref(&proposal)
+    );
+
+    let (session, queue) = (temp.session(), temp.queue());
+    queue.apply(&session, &proposal, 0).unwrap();
+    assert_eq!(temp.text("a.md"), "new\r\n");
+    assert!(!temp.exists("sub"), "the other file is decided on its own");
+    queue.apply(&session, &proposal, 1).unwrap();
+    assert_eq!(temp.text("sub/b.md"), "created\n");
+    assert!(queue.apply(&session, &proposal, 1).is_err());
+
+    queue.undo(&session, &proposal, 0).unwrap();
+    queue.undo(&session, &proposal, 1).unwrap();
+    assert_eq!(temp.text("a.md"), "old\r\n");
+    assert!(!temp.exists("sub/b.md"));
+    assert_eq!(temp.text(".trash/sub/b.md"), "created\n");
+    assert_eq!(state(&temp, &proposal.id, 0), ChangeState::Undone);
+    assert!(queue.undo(&session, &proposal, 0).is_err());
+}
+
+#[test]
+fn a_file_that_changed_is_neither_applied_nor_undone() {
+    let temp = TempTree::new(&[("a.md", "old\n")]);
+    let proposal = temp
+        .edit(&[
+            ("a.md", temp.revision("a.md"), "new\n"),
+            ("b.md", None, "created\n"),
+        ])
+        .unwrap();
+    let (session, queue) = (temp.session(), temp.queue());
+    temp.write("a.md", "edited by the person\n");
+    temp.write("b.md", "made by the person\n");
+    for index in 0..2 {
+        assert!(matches!(
+            queue.apply(&session, &proposal, index),
+            Err(ProposalError::Stale(_))
+        ));
+        assert_eq!(state(&temp, &proposal.id, index), ChangeState::Pending);
+    }
+    assert_eq!(temp.text("a.md"), "edited by the person\n");
+    assert_eq!(temp.text("b.md"), "made by the person\n");
+
+    temp.write("a.md", "old\n");
+    fs::remove_file(temp.0.join("vault/b.md")).unwrap();
+    queue.apply(&session, &proposal, 0).unwrap();
+    queue.apply(&session, &proposal, 1).unwrap();
+    temp.write("a.md", "later\n");
+    temp.write("b.md", "later\n");
+    for index in 0..2 {
+        assert!(matches!(
+            queue.undo(&session, &proposal, index),
+            Err(ProposalError::Stale(_))
+        ));
+    }
+    assert_eq!(temp.text("a.md"), "later\n");
+    assert_eq!(temp.text("b.md"), "later\n");
+}
+
+#[test]
+fn hidden_folders_and_other_files_cannot_be_targeted() {
+    let temp = TempTree::new(&[
+        (".obsidian/note.md", "x"),
+        (".git/note.md", "x"),
+        ("sub/.trash/note.md", "x"),
+        ("a.md", "x"),
+    ]);
+    fs::write(temp.0.join("outside.md"), "x").unwrap();
+    for path in [
+        ".obsidian/note.md",
+        ".obsidian/new.md",
+        ".OBSIDIAN/new.md",
+        ".obsidian./new.md",
+        ".obsidian-mobile/new.md",
+        ".git/note.md",
+        ".git/hooks/new.md",
+        "sub/.trash/note.md",
+        ".trash/new.md",
+        "../outside.md",
+        "/etc/new.md",
+        "a.md/new.md",
+        "app.json",
+        "",
+    ] {
+        for revision in [None, Some("0".repeat(64))] {
+            assert!(temp.edit(&[(path, revision, "y")]).is_err(), "{path}");
+        }
+    }
+    assert!(temp.queue().list().unwrap().proposals.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_to_a_hidden_folder_cannot_be_targeted() {
+    use std::os::unix::fs::symlink;
+    let temp = TempTree::new(&[(".obsidian/note.md", "x")]);
+    symlink(temp.0.join("vault/.obsidian"), temp.0.join("vault/alias")).unwrap();
+    assert!(temp.edit(&[("alias/new.md", None, "y")]).is_err());
+    assert!(
+        temp.edit(&[("alias/note.md", Some("0".repeat(64)), "y")])
+            .is_err()
+    );
+}
+
+#[test]
+fn a_queue_file_edited_afterwards_is_refused() {
+    let temp = TempTree::new(&[(".obsidian/x.md", "x")]);
+    let shown = temp.edit(&[("b.md", None, "reviewed\n")]).unwrap();
+    let (session, queue) = (temp.session(), temp.queue());
+
+    let mut tampered = shown.clone();
+    tampered.changes[0].content = "something else\n".to_owned();
+    queue.save(&tampered).unwrap();
+    assert!(queue.apply(&session, &shown, 0).is_err());
+    assert!(!temp.exists("b.md"));
+
+    // Even when the person is shown it, a hidden target is refused.
+    for path in [".obsidian/new.md", ".git/new.md", ".trash/new.md"] {
+        tampered.changes[0].path = path.to_owned();
+        queue.save(&tampered).unwrap();
+        assert!(queue.apply(&session, &tampered, 0).is_err(), "{path}");
+        assert!(!temp.exists(path), "{path}");
+    }
+
+    fs::write(queue.directory().join(format!("{}.json", shown.id)), "{").unwrap();
+    let list = queue.list().unwrap();
+    assert!(list.proposals.is_empty());
+    assert_eq!(list.unreadable.len(), 1);
+}
+
+#[test]
+fn rejecting_changes_nothing_and_is_final() {
+    let temp = TempTree::new(&[]);
+    let proposal = temp.edit(&[("b.md", None, "no\n")]).unwrap();
+    temp.queue().reject(&proposal, 0).unwrap();
+    assert_eq!(state(&temp, &proposal.id, 0), ChangeState::Rejected);
+    assert!(temp.queue().apply(&temp.session(), &proposal, 0).is_err());
+    assert!(!temp.exists("b.md"));
+}
+
+#[test]
+fn edits_need_the_current_revision_and_a_real_difference() {
+    let temp = TempTree::new(&[("a.md", "old\n")]);
+    let current = temp.revision("a.md");
+    assert!(temp.edit(&[("a.md", None, "new\n")]).is_err());
+    assert!(matches!(
+        temp.edit(&[("a.md", Some("0".repeat(64)), "new\n")]),
+        Err(ProposalError::Stale(_))
+    ));
+    assert!(temp.edit(&[("a.md", current.clone(), "old\n")]).is_err());
+    assert!(
+        temp.edit(&[
+            ("a.md", current.clone(), "new\n"),
+            ("./A.md", current, "other\n")
+        ])
+        .is_err()
+    );
+    assert!(temp.edit(&[]).is_err());
+}
+
+#[test]
+fn a_task_completion_checks_one_box_and_needs_evidence() {
+    let text = "# T\r\n```\r\n- [ ] example\r\n```\r\n- [ ] ship\r\n- [x] done\r\n2. [ ] next\r\n";
+    let temp = TempTree::new(&[("tasks.md", text), ("log.md", "proof\n")]);
+    let request = |line, evidence: &[&str]| ProposalRequest::CompleteTask {
+        path: "tasks.md".to_owned(),
+        revision: temp.revision("tasks.md").unwrap(),
+        line,
+        evidence: evidence.iter().map(|path| (*path).to_owned()).collect(),
+    };
+    for line in [0, 1, 3, 6, 99] {
+        assert!(temp.propose(request(line, &["log.md"])).is_err(), "{line}");
+    }
+    assert!(temp.propose(request(5, &[])).is_err());
+    assert!(temp.propose(request(5, &["missing.md"])).is_err());
+
+    let proposal = temp.propose(request(5, &["log.md"])).unwrap();
+    assert_eq!(proposal.kind, ProposalKind::Task);
+    assert_eq!(proposal.evidence, ["log.md"]);
+    assert_eq!(
+        proposal.changes[0].content,
+        text.replace("- [ ] ship", "- [x] ship")
+    );
+    let numbered = temp.propose(request(7, &["log.md"])).unwrap();
+    assert!(numbered.changes[0].content.contains("2. [x] next"));
+}
+
+#[test]
+fn a_receipt_creates_a_note_that_lists_its_evidence() {
+    let temp = TempTree::new(&[("log.md", "proof\n")]);
+    let proposal = temp
+        .propose(ProposalRequest::Receipt {
+            title: "Shipped".to_owned(),
+            path: "receipts/ship.md".to_owned(),
+            content: "Shipped it.\n".to_owned(),
+            evidence: vec!["log.md".to_owned()],
+        })
+        .unwrap();
+    assert_eq!(
+        proposal.changes[0].content,
+        "Shipped it.\n\n## Evidence\n\n- log.md\n"
+    );
+    assert!(!temp.exists("receipts"));
+}

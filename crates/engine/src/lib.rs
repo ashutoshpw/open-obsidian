@@ -1,5 +1,6 @@
 //! Application services that compose document and vault behavior without UI dependencies.
 
+mod ai;
 mod bases;
 mod bookmarks;
 mod context;
@@ -8,6 +9,7 @@ mod properties;
 mod reader;
 mod retrieval;
 
+pub use ai::*;
 pub use bases::{
     BaseCollectionIssue, BaseFileEvaluation, BaseFileEvaluationError, BaseFileListing,
     BaseFileListingError, BaseFilePath, EmbeddedBaseEvaluation, EmbeddedBaseEvaluationError,
@@ -59,6 +61,7 @@ pub struct VaultSession {
     entries: Vec<VaultEntry>,
     write_recovery: VaultWriteRecoveryReport,
     rename_recovery: VaultRenameRecoveryReport,
+    app_data_root: PathBuf,
 }
 
 impl VaultSession {
@@ -67,7 +70,8 @@ impl VaultSession {
         root: impl AsRef<Path>,
         app_data_root: impl AsRef<Path>,
     ) -> Result<Self, VaultError> {
-        let store = VaultStore::open(root, app_data_root)?;
+        let app_data_root = app_data_root.as_ref().to_path_buf();
+        let store = VaultStore::open(root, &app_data_root)?;
         let write_recovery = store.recover_pending_writes()?;
         let rename_recovery = store.recover_pending_rename_transactions()?;
         let entries = store.root().scan_markdown()?;
@@ -76,6 +80,7 @@ impl VaultSession {
             entries,
             write_recovery,
             rename_recovery,
+            app_data_root,
         })
     }
 
@@ -267,6 +272,11 @@ impl VaultSession {
     ) -> Result<VaultReadPreview, VaultError> {
         let relative_path = normalize_portable_path(relative_path.as_ref())?;
         self.store.root().read_preview(relative_path)
+    }
+
+    /// The changes proposed for this vault, kept in its app-data directory.
+    pub fn proposal_queue(&self) -> ProposalQueue {
+        ProposalQueue::new(&self.app_data_root)
     }
 
     /// Writes source bytes through the vault journal after checking the expected SHA-256 revision.

@@ -143,6 +143,46 @@ impl VaultReader {
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
     }
 
+    /// Checks where a file that does not exist yet would be created and returns its path. The
+    /// deepest existing folder is checked in its canonical form, so an alias of a hidden folder
+    /// is refused, as is a symlink on the way.
+    pub(crate) fn new_file_path(&self, relative_path: &str) -> Result<String, VaultReaderError> {
+        let refused = || VaultReaderError::Refused(relative_path.to_owned());
+        let mut names = Vec::new();
+        for component in Path::new(&relative_path.replace('\\', "/")).components() {
+            match component {
+                Component::CurDir => {}
+                Component::Normal(name) => names.push(name.to_owned()),
+                _ => return Err(refused()),
+            }
+        }
+        if names.is_empty() || is_hidden_from_clients(&names.iter().collect::<PathBuf>()) {
+            return Err(refused());
+        }
+        let mut existing = self.root.path().to_path_buf();
+        let mut depth = 0;
+        while depth < names.len() {
+            let next = existing.join(&names[depth]);
+            match fs::symlink_metadata(&next) {
+                Ok(metadata) if metadata.is_dir() => existing = next,
+                Ok(_) => return Err(refused()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                Err(error) => return Err(error.into()),
+            }
+            depth += 1;
+        }
+        let canonical = fs::canonicalize(&existing)?;
+        let mut relative = canonical
+            .strip_prefix(self.root.path())
+            .map_err(|_| refused())?
+            .to_path_buf();
+        relative.extend(&names[depth..]);
+        if depth == names.len() || is_hidden_from_clients(&relative) {
+            return Err(refused());
+        }
+        Ok(slash_path(&relative))
+    }
+
     /// Checks a folder that need not exist and returns it as a path prefix.
     pub(crate) fn context_folder(&self, folder: &str) -> Result<String, VaultReaderError> {
         let requested = PathBuf::from(folder.replace('\\', "/"));
