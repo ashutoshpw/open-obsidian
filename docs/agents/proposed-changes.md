@@ -13,6 +13,7 @@ standard input. The MCP tool `propose` takes the same object as its arguments.
 | `edit` | `title`, `changes`: list of `path`, `revision`, `content` | The whole new text of each note. Leave `revision` out to create a note. |
 | `task` | `path`, `revision`, `line`, `evidence` | Check off the open `- [ ]` item on that line. |
 | `receipt` | `title`, `path`, `content`, `evidence` | A new note recording what was done; the evidence paths are appended to it. |
+| `capture` | `content`, `folder`, `source` | A new timestamped note marked untrusted; see [health-and-capture.md](health-and-capture.md). |
 
 `revision` is the SHA-256 that `read --json` reports. `evidence` is a list of files in the vault;
 they must exist, but nothing checks what they say.
@@ -43,6 +44,8 @@ Open **Proposed changes** in the app, then **Review** a file to see its diff, an
 **Reject** it. Each file is decided on its own.
 
 - Accepting is refused when the file changed since the change was proposed.
+- If the app could not record a decision after writing the file, press the same button again:
+  a file that already holds the result is only recorded, not written.
 - **Undo** restores the earlier text, or moves a created note to the vault's `.trash`. It is
   refused when the file changed since. Folders created for a new note stay.
 - Writes go through the same journal and recovery history as the app's other writes.

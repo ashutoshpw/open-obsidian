@@ -12,3 +12,8 @@
 - M2 review findings fixed (`e0b5305`); M3 implemented locally, awaiting review, push and CI.
 - M4 implemented locally (also fixes the two M3 context findings), awaiting review, push and CI. The
   2026-10-07 `inventory.json` was not updated: that folder is not to be edited.
+- M4 review findings fixed: repeatable apply/undo when the record was not saved, task checkbox
+  syntax, verification of kept base text, 16 MiB MCP messages with the id kept, and retention of the
+  newest 100 decided proposals.
+- M5 implemented locally (`doctor`, `capture`; no report view in the app), awaiting review, push and
+  CI. The 2026-10-07 `inventory.json` was not updated: that folder is not to be edited.

@@ -2,7 +2,7 @@
 
 `openobsidian-cli` lets a script or an AI agent search and read a vault, and propose changes to
 it. It never writes inside the vault, runs no write recovery and opens no network socket. Only
-`propose` stores anything, in the app's data directory; see
+`propose` and `capture` store anything, in the app's data directory; see
 [proposed-changes.md](proposed-changes.md).
 
 ## Commands
@@ -14,11 +14,13 @@ openobsidian-cli context --vault "/path/to/vault" [--folder agent] [--budget 800
 openobsidian-cli read "notes/Plan.md" --vault "/path/to/vault"
 openobsidian-cli backlinks "notes/Plan.md" --vault "/path/to/vault"
 openobsidian-cli tags [tag] --vault "/path/to/vault"
+openobsidian-cli doctor --vault "/path/to/vault" [--stale-days 30]
 ```
 
 Add `--json` for structured output. Paths are relative to the vault. The exit code is 1 when a
 request fails and 2 when the command line is wrong. `context` is described in
-[session-context.md](session-context.md).
+[session-context.md](session-context.md), and `doctor` in
+[health-and-capture.md](health-and-capture.md).
 
 ## Search
 
@@ -55,7 +57,8 @@ not hide each other; the result names them in `warnings`.
 ## MCP
 
 `openobsidian-cli mcp --vault "/path/to/vault"` speaks the Model Context Protocol over standard
-input and output and offers the tools `search`, `context`, `read`, `backlinks`, `tags` and `propose`. A client
+input and output and offers the tools `search`, `context`, `read`, `backlinks`, `tags`,
+`doctor` and `propose`. A client
 configuration looks like this:
 
 ```json
