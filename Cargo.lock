@@ -3236,6 +3236,7 @@ name = "openobsidian-cli"
 version = "0.1.0"
 dependencies = [
  "openobsidian-engine",
+ "openobsidian-platform",
  "serde_json",
 ]
 

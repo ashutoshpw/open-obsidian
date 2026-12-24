@@ -88,7 +88,11 @@ fn check_layers() -> Result<(), String> {
                 "openobsidian-ui-egui",
             ]),
         ),
-        ("openobsidian-cli", BTreeSet::from(["openobsidian-engine"])),
+        // The CLI queues proposals in the app-data directory that platform resolves.
+        (
+            "openobsidian-cli",
+            BTreeSet::from(["openobsidian-engine", "openobsidian-platform"]),
+        ),
         (
             "openobsidian-plugin-runtime-probe",
             BTreeSet::from(["openobsidian-plugins"]),

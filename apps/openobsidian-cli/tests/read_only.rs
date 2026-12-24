@@ -252,7 +252,10 @@ fn mcp_serves_the_read_queries_without_changing_the_vault() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(tools, ["search", "context", "read", "backlinks", "tags"]);
+    assert_eq!(
+        tools,
+        ["search", "context", "read", "backlinks", "tags", "propose"]
+    );
     assert!(tool_text(&replies[2]).contains("notes/Plan.md"));
     assert!(tool_text(&replies[3]).contains("plan the rollout"));
     assert!(tool_text(&replies[4]).contains("home.md"));

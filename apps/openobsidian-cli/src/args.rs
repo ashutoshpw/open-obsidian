@@ -20,9 +20,12 @@ Commands:
   read <path>                   Print one file
   backlinks <path>              List notes linking to a file
   tags [tag]                    Count tags, or list the notes with one tag
+  propose                       Queue a change from JSON on standard input for review
   mcp                           Serve the commands above as MCP tools over stdio
 
-All commands only read the vault. Put -- before an argument that starts with a dash.
+No command writes to the vault: propose stores the change in the app's data directory, and
+only accepting it in the app changes the vault. Put -- before an argument that starts with a
+dash.
 ";
 
 #[derive(Debug, Eq, PartialEq)]
@@ -30,6 +33,10 @@ pub enum Command {
     Help,
     Mcp {
         vault: PathBuf,
+    },
+    Propose {
+        vault: PathBuf,
+        json: bool,
     },
     Query {
         vault: PathBuf,
@@ -125,6 +132,15 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
         }
         return Ok(Command::Mcp {
             vault: vault.ok_or("--vault <dir> is required")?,
+        });
+    }
+    if command == "propose" {
+        if let Some(extra) = positional.next() {
+            return Err(format!("unexpected argument {extra}"));
+        }
+        return Ok(Command::Propose {
+            vault: vault.ok_or("--vault <dir> is required")?,
+            json,
         });
     }
     let mut operand = || {
@@ -237,6 +253,8 @@ mod tests {
             &["context", "extra", "--vault", "v"],
             &["search", "a", "--budget", "-1", "--vault", "v"],
             &["write", "a.md", "--vault", "v"],
+            &["propose", "a.md", "--vault", "v"],
+            &["propose", "--budget", "1", "--vault", "v"],
             &["tags", "--force", "--vault", "v"],
         ] {
             assert!(parse_words(words).is_err(), "{words:?}");
