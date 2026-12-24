@@ -24,3 +24,8 @@
   The macOS watcher test `egui_reconciles_an_external_note_change_from_the_watcher_without_manual_refresh`
   failed twice across five pushes and passed on re-run; it is flaky and unfixed.
 - M3 and M4 were pushed as one batch.
+- M6 implemented locally, awaiting review, push and CI. The watcher failures came from FSEvents
+  replaying pre-registration writes; the earlier-batch failure was reproduced on Linux with a simulated
+  replay, the lost-sentinel one only read from the CI log. The round-trip fixture now holds the bytes
+  whose hash CI reported after reopen; only CI can show Obsidian keeps them. The 2026-10-07
+  `inventory.json` was not updated: that folder is not to be edited.
