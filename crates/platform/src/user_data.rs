@@ -853,7 +853,9 @@ fn restrict_directory_to_current_user(path: &Path) -> Result<(), UserDataError> 
         .arg(path)
         .args(["/inheritancelevel:r", "/grant:r"])
         .arg(grant)
-        .args(["/T", "/Q"])
+        // No `/T` here: `(OI)(CI)` grants nothing on a file, so applying this to existing
+        // files would leave them unreadable. They inherit from the directory instead.
+        .arg("/Q")
         .output()
         .map_err(|_| UserDataError::AccessControl)?;
     if !restricted.status.success() {
@@ -1005,6 +1007,23 @@ mod tests {
             directory,
             PathBuf::from(r"C:\AppData\OpenObsidian\vaults\21e3a7e70213929e99aaceb9")
         );
+    }
+
+    #[test]
+    fn preparing_the_same_app_data_again_keeps_existing_files_readable() {
+        let temporary = unique_test_directory();
+        let vault_root = temporary.join("vault");
+        fs::create_dir_all(&vault_root).unwrap();
+        let user_data_root = temporary.join("xdg-config").join(PRODUCT_NAME);
+
+        let first = prepare_vault_app_data_under(&vault_root, &user_data_root).unwrap();
+        let record = first.join("record.json");
+        fs::write(&record, b"{}").unwrap();
+        let second = prepare_vault_app_data_under(&vault_root, &user_data_root).unwrap();
+
+        assert_eq!(first, second);
+        assert_eq!(fs::read(&record).unwrap(), b"{}");
+        fs::remove_dir_all(temporary).unwrap();
     }
 
     #[test]
