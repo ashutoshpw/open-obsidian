@@ -77,12 +77,13 @@ impl VaultReader {
 
     /// Indexes the readable files of the vault. Symlinks are not followed.
     ///
-    /// Notes that are too large, unreadable or not UTF-8 are listed in [`VaultIndex::skipped`].
+    /// Notes that are too large, unreadable or not UTF-8 are listed in [`VaultIndex::skipped`],
+    /// as are folders (with a trailing `/`) that could not be listed.
     pub fn index(&self) -> Result<VaultIndex, VaultReaderError> {
         let mut files = Vec::new();
-        list_files(self.root.path(), Path::new(""), &mut files)?;
-        let mut notes = Vec::new();
         let mut unread = Vec::new();
+        list_files(self.root.path(), Path::new(""), &mut files, &mut unread)?;
+        let mut notes = Vec::new();
         for path in &files {
             let is_note = Path::new(path)
                 .extension()
@@ -137,20 +138,49 @@ fn is_hidden_from_clients(path: &Path) -> bool {
     })
 }
 
-fn list_files(root: &Path, directory: &Path, output: &mut Vec<String>) -> std::io::Result<()> {
-    for entry in fs::read_dir(root.join(directory))? {
-        let entry = entry?;
-        let relative = directory.join(entry.file_name());
+/// Collects the files below `directory`. Only a failure to list the vault root is an error:
+/// a subfolder that is unreadable or vanished during the walk is added to `skipped`.
+fn list_files(
+    root: &Path,
+    directory: &Path,
+    output: &mut Vec<String>,
+    skipped: &mut Vec<String>,
+) -> std::io::Result<()> {
+    let is_root = directory.as_os_str().is_empty();
+    let mut skip = |error: std::io::Error| {
+        if is_root {
+            return Err(error);
+        }
+        skipped.push(format!("{}/", slash_path(directory)));
+        Ok(())
+    };
+    let entries = match fs::read_dir(root.join(directory)) {
+        Ok(entries) => entries,
+        Err(error) => return skip(error),
+    };
+    let mut folders = Vec::new();
+    for entry in entries {
+        let entry = match entry.and_then(|entry| Ok((entry.file_name(), entry.file_type()?))) {
+            Ok(entry) => entry,
+            Err(error) => {
+                skip(error)?;
+                break;
+            }
+        };
+        let (name, file_type) = entry;
+        let relative = directory.join(name);
         // Names that are not UTF-8 cannot be addressed by a client.
         if relative.to_str().is_none() || is_hidden_from_clients(&relative) {
             continue;
         }
-        let file_type = entry.file_type()?;
         if file_type.is_dir() {
-            list_files(root, &relative, output)?;
+            folders.push(relative);
         } else if file_type.is_file() {
             output.push(slash_path(&relative));
         }
+    }
+    for folder in folders {
+        list_files(root, &folder, output, skipped)?;
     }
     Ok(())
 }
@@ -266,6 +296,40 @@ mod tests {
         assert!(reader.read("linked/secret.md").is_err());
         assert!(reader.read("alias/secret.md").is_err());
         assert_eq!(reader.index().unwrap().files(), ["a.md"]);
+    }
+
+    #[test]
+    fn a_vanished_subfolder_is_skipped_but_a_missing_root_fails() {
+        let temp = TempTree::new();
+        let root = temp.0.join("vault");
+        let (mut files, mut skipped) = (Vec::new(), Vec::new());
+        list_files(&root, Path::new("gone/sub"), &mut files, &mut skipped).unwrap();
+        assert_eq!(skipped, ["gone/sub/"]);
+        assert!(files.is_empty());
+        let missing = temp.0.join("missing");
+        assert!(list_files(&missing, Path::new(""), &mut files, &mut skipped).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_subfolder_is_skipped() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = TempTree::new();
+        temp.write("vault/a.md", b"visible");
+        temp.write("vault/locked/b.md", b"hidden by permissions");
+        let locked = temp.0.join("vault/locked");
+        let set_mode = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode));
+        set_mode(0o000).unwrap();
+        // A privileged user can still list the folder; there is nothing to assert then.
+        let privileged = fs::read_dir(&locked).is_ok();
+        let index = temp.reader().index();
+        set_mode(0o755).unwrap();
+        if !privileged {
+            let index = index.unwrap();
+            assert_eq!(index.files(), ["a.md"]);
+            assert_eq!(index.skipped, ["locked/"]);
+        }
     }
 
     #[test]
