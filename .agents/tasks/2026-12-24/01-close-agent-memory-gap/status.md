@@ -33,3 +33,10 @@
   longer fails on `appearance.json` but still fails as it did on the `bbcf953` baseline: Linux and macOS cannot
   find the "Refresh note list" control (accessibility and OCR), and Windows times out waiting for watcher
   refreshes to settle. M6 stays unticked.
+- 2026-12-24: Three script-only round-trip fixes pushed (`1acc65d`, `9aa87b4`, `cd8c971`); run 51688282371 is
+  still red. Linux and Windows now save the Canvas text card and stop at the deferred refresh handoff. macOS
+  stops earlier: Tesseract finds no unique `text-card-id` hint in the empty ID field (it read
+  `text-card-id |` in the focused crop). The file watcher reports the external note and renames the pending
+  refresh to `vault-rescan-N`, while the script waits for the forced periodic request ID (seen in the Windows
+  log of `1acc65d` and the Linux log of `cd8c971`). `1acc65d` also lets the text-entry helper accept any note count,
+  still requiring a successful, stable refresh. Stopped after three attempts; M6 stays unticked.
