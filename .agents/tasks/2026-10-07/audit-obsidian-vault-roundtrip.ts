@@ -3261,7 +3261,8 @@ async function requestCanvasFocusSnapshot(
 
 async function waitForOpenObsidianRefreshIdle(
   previousRequestCount: number,
-  expectedEntries: number,
+  // null waits for a successful, stable refresh without knowing the note count.
+  expectedEntries: number | null,
   requireManualRequest: boolean,
   logPath = join(reportDirectory, "openobsidian.log"),
 ): Promise<OpenObsidianRefreshDiagnostics & {settled_for_ms: number}> {
@@ -3283,7 +3284,7 @@ async function waitForOpenObsidianRefreshIdle(
       ));
       const latestResultHasExpectedEntries = latestResult?.succeeded === true
         && latestResult.snapshotStable === true
-        && latestResult.entries === expectedEntries;
+        && (expectedEntries === null || latestResult.entries === expectedEntries);
       const ready = !receiverBusy
         && latestRequestConsumed
         && (!latestRequest || latestResultHasExpectedEntries)
@@ -14311,6 +14312,50 @@ function macOSOpenObsidianWindowBounds(child: ChildProcess, timeoutMs?: number):
   return {x: bounds[0] ?? 0, y: bounds[1] ?? 0, width: bounds[2] ?? 0, height: bounds[3] ?? 0};
 }
 
+async function scrollOpenObsidianInspectorToTop(child: ChildProcess, windowId: string): Promise<void> {
+  if (process.platform === "linux") {
+    const geometry = execFileSync("xdotool", ["getwindowgeometry", "--shell", windowId], {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]});
+    const read = (key: string): number => Number(geometry.match(new RegExp(`^${key}=(\\d+)$`, "m"))?.[1] ?? NaN);
+    const width = read("WIDTH");
+    const height = read("HEIGHT");
+    if (!(width > 0 && height > 0)) throw new Error(`Could not read Linux OpenObsidian window size for scrolling: ${geometry}`);
+    execFileSync("xdotool", ["windowfocus", "--sync", windowId], {stdio: "ignore"});
+    execFileSync("xdotool", ["mousemove", "--sync", "--window", windowId, String(Math.round(width / 2)), String(Math.round(height / 2))], {stdio: "ignore"});
+    execFileSync("xdotool", ["click", "--repeat", "60", "--delay", "20", "4"], {stdio: "ignore"});
+  } else if (process.platform === "darwin") {
+    if (!child.pid) throw new Error("OpenObsidian did not expose its process id for scrolling");
+    const swiftPath = join(workDirectory, "openobsidian-native-scroll-to-top.swift");
+    await writeFile(swiftPath, `import CoreGraphics
+import Foundation
+
+guard CommandLine.arguments.count == 2, let processID = Int(CommandLine.arguments[1]) else {
+    fatalError("Expected the OpenObsidian process id")
+}
+let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+let bounds = windows
+    .filter { ($0[kCGWindowOwnerPID as String] as? Int) == processID }
+    .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+    .max { $0.width * $0.height < $1.width * $1.height }
+guard let window = bounds else { fatalError("Could not find the OpenObsidian window") }
+let point = CGPoint(x: window.midX, y: window.midY)
+CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+Thread.sleep(forTimeInterval: 0.1)
+for _ in 0..<60 {
+    guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 10, wheel2: 0, wheel3: 0) else {
+        fatalError("Could not create a scroll event")
+    }
+    event.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.02)
+}
+`);
+    execFileSync("swift", [swiftPath, String(child.pid)], {stdio: "ignore"});
+  } else {
+    return;
+  }
+  // egui animates wheel scrolling over several frames.
+  await delay(750);
+}
+
 async function clickVisibleOpenObsidianControl(
   child: ChildProcess,
   windowId: string,
@@ -14318,6 +14363,8 @@ async function clickVisibleOpenObsidianControl(
   accessibilityFailure: string,
   fallbackAnchorPhrase?: string,
 ): Promise<string> {
+  // The note-list controls sit at the top of the Inspector, which earlier steps may have scrolled away.
+  if (controlName === "Refresh note list") await scrollOpenObsidianInspectorToTop(child, windowId);
   const capture = await captureOpenObsidianScreenshot(windowId, child, "openobsidian-control-target");
   const tesseract = process.platform === "win32" ? "tesseract.exe" : "tesseract";
   const windowOcrSource = {kind: "window" as const, ocrPath: capture.ocrPngPath, imagePath: capture.windowPngPath, candidates: [] as string[]};
@@ -19707,7 +19754,7 @@ async function replaceLinuxOpenObsidianTextInputWithKeyboard(
     return target && sibling ? {target, sibling} : null;
   };
   for (let attempt = 1; attempt <= maximumAttempts; attempt += 1) {
-    await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+    await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
     const refreshBeforeCapture = await readOpenObsidianRefreshDiagnostics(logPath);
     const before = await captureOpenObsidianScreenshot(windowId, child, `${inputScreenshotPrefix}-${fileSafeName}-before-${attempt}`);
     const layout = await locateCanvasTextInput(before, controlName);
@@ -22179,7 +22226,7 @@ async function replaceMacOSOpenObsidianTextInputWithKeyboard(
       end tell
     end run`;
     for (let attempt = 1; attempt <= maximumPositionAttempts; attempt += 1) {
-      await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+      await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
       const refreshBeforeCapture = await readOpenObsidianRefreshDiagnostics(logPath);
       const attemptBefore = await captureOpenObsidianScreenshot(
         windowId,
@@ -22344,7 +22391,7 @@ async function replaceMacOSOpenObsidianTextInputWithKeyboard(
           || focusAfterClick.empty !== true
           || refreshChangedDuringFocus) {
           lastPositionFailure = `target TextEdit focus was not confirmed after attempt ${attempt}: diagnostic=${JSON.stringify(focusAfterClick)}; refresh_changed=${refreshChangedDuringFocus}; screenshot=${relative(reportDirectory, attemptBefore.pngPath)}; click=${attemptClick}`;
-          if (refreshChangedDuringFocus) await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+          if (refreshChangedDuringFocus) await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
           continue;
         }
         execFileSync("pbcopy", [], {input: value, stdio: ["pipe", "ignore", "ignore"]});
@@ -22370,7 +22417,7 @@ async function replaceMacOSOpenObsidianTextInputWithKeyboard(
           || focusBeforePaste.empty !== true
           || refreshChangedBeforePaste) {
           lastPositionFailure = `target TextEdit focus was not freshly confirmed immediately before paste after attempt ${attempt}: diagnostic=${JSON.stringify(focusBeforePaste)}; refresh_changed=${refreshChangedBeforePaste}; screenshot=${relative(reportDirectory, attemptBefore.pngPath)}; click=${attemptClick}`;
-          if (refreshChangedBeforePaste) await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+          if (refreshChangedBeforePaste) await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
           continue;
         }
         targetFieldFocusDiagnostic = focusBeforePaste;
@@ -22430,7 +22477,7 @@ async function replaceMacOSOpenObsidianTextInputWithKeyboard(
             refresh_changed: refreshChangedDuringFocus,
             error: lastPositionFailure,
           });
-          if (refreshChangedDuringFocus) await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+          if (refreshChangedDuringFocus) await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
           continue;
         }
         noteCreateIdPrePasteFieldDiagnostic = focusAfterClick;
@@ -22475,7 +22522,7 @@ async function replaceMacOSOpenObsidianTextInputWithKeyboard(
       throw new Error(`macOS could not establish a blank and focused ${controlName} field before typing after ${maximumPositionAttempts} fresh-position attempts: ${lastPositionFailure}`);
     }
   } else {
-    await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+    await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
     before = await captureOpenObsidianScreenshot(
       windowId,
       child,
@@ -22529,7 +22576,7 @@ async function replaceMacOSOpenObsidianTextInputWithKeyboard(
       let refreshChangedDuringCopy: boolean | null = null;
       let focusAfterArrow: Awaited<ReturnType<typeof readCanvasTextEditFieldDiagnostic>> = null;
       try {
-      await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+      await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
       attemptFailureTrace.refresh_idle_wait_completed = true;
       const refreshBeforeCapture = await readOpenObsidianRefreshDiagnostics(logPath);
       attemptFailureTrace.refresh_diagnostics_before_capture = refreshBeforeCapture;
@@ -22770,7 +22817,7 @@ async function replaceMacOSOpenObsidianTextInputWithKeyboard(
         error: postArrowRightValid ? null : postArrowRightError,
       });
     }
-    await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+    await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
     try {
       clipboardReadback = execFileSync("pbpaste", [], {
         encoding: "utf8",
@@ -22946,7 +22993,7 @@ async function replaceOpenObsidianTextInput(
   logPath = join(reportDirectory, "openobsidian-canvas-note-create.log"),
   safetyTracker?: CanvasInputSafetyTracker,
 ): Promise<string> {
-  await waitForOpenObsidianRefreshIdle(0, 0, false, logPath);
+  await waitForOpenObsidianRefreshIdle(0, null, false, logPath);
   const processId = child.pid;
   if (!processId) throw new Error("OpenObsidian did not expose its process id for Canvas text entry");
   if (process.platform === "linux") {
