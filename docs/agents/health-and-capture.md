@@ -24,6 +24,10 @@ The MCP tool `doctor` takes `stale_days`. Nothing is written or fixed; the repor
   `skipped`. `.obsidian`, `.git` and `.trash` are not checked.
 - Like `read`, the report covers private, retired and superseded notes too.
 - The report is available from the CLI and MCP only; the app has no report view.
+- Some links that may work elsewhere are listed as unresolved: relative paths with `../`, paths
+  that start with `/`, and targets that differ from the file name only in letter case.
+- Links inside comments (`%% %%`, `<!-- -->`) and math are checked like any other.
+- Tasks inside blockquotes and callouts are not reported.
 
 ## Capture
 
