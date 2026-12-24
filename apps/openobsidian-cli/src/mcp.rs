@@ -7,7 +7,9 @@ use crate::commands::{
     self, DEFAULT_CONTEXT_BUDGET, DEFAULT_SEARCH_BUDGET, DEFAULT_SEARCH_LIMIT, Query,
 };
 use crate::propose;
-use openobsidian_engine::{ContextOptions, DEFAULT_CONTEXT_FOLDER, SearchOptions, VaultReader};
+use openobsidian_engine::{
+    ContextOptions, DEFAULT_CONTEXT_FOLDER, DEFAULT_STALE_DAYS, SearchOptions, VaultReader,
+};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
@@ -258,6 +260,18 @@ fn tools() -> Value {
             json!({"tag": {"type": "string"}}),
             &[],
         ),
+        tool(
+            "doctor",
+            "List broken and ambiguous links, orphan notes, identical files and stale tasks",
+            json!({
+                "stale_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Days a note is unchanged before its tasks are stale, default 30",
+                },
+            }),
+            &[],
+        ),
         propose_tool(),
     ])
 }
@@ -382,6 +396,9 @@ fn tool_query(params: &Value) -> Result<Query, String> {
             path: required("path")?,
         },
         "tags" => Query::Tags { tag: text("tag")? },
+        "doctor" => Query::Doctor {
+            stale_days: number("stale_days", DEFAULT_STALE_DAYS as usize)? as u64,
+        },
         other => return Err(format!("unknown tool {other}")),
     })
 }

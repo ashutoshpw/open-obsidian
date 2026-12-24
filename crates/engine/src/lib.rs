@@ -4,6 +4,7 @@ mod ai;
 mod bases;
 mod bookmarks;
 mod context;
+mod health;
 mod index;
 mod properties;
 mod reader;
@@ -18,6 +19,7 @@ pub use bases::{
 };
 pub use bookmarks::*;
 pub use context::*;
+pub use health::*;
 pub use index::*;
 pub use properties::*;
 pub use reader::*;

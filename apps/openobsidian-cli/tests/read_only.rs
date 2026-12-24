@@ -120,6 +120,8 @@ fn commands_answer_without_changing_the_vault() {
     assert_eq!(vault.stdout(&["backlinks", "notes/Plan.md"]), "home.md:2\n");
     assert_eq!(vault.stdout(&["tags"]), "project\t1\n");
     assert_eq!(vault.stdout(&["tags", "#project"]), "home.md\n");
+    // Hidden folders are not checked: the copy in .trash is not reported.
+    assert_eq!(vault.stdout(&["doctor"]), "");
 
     let read: Value = serde_json::from_str(&vault.stdout(&["read", "home.md", "--json"])).unwrap();
     assert_eq!(read["path"], "home.md");
@@ -133,6 +135,30 @@ fn commands_answer_without_changing_the_vault() {
         (&hit["line_start"], &hit["line_end"]),
         (&json!(1), &json!(1))
     );
+
+    let mut after = BTreeMap::new();
+    contents(&vault.0, &mut after);
+    assert_eq!(before, after);
+}
+
+#[test]
+fn doctor_reports_findings_as_text_json_and_mcp() {
+    let vault = TempVault::new();
+    fs::write(vault.0.join("todo.md"), "- [ ] see [[gone]]\n").unwrap();
+    let mut before = BTreeMap::new();
+    contents(&vault.0, &mut before);
+
+    assert_eq!(
+        vault.stdout(&["doctor", "--stale-days", "0"]),
+        "unresolved link: todo.md:1 gone\norphan: todo.md\n\
+         stale task (0 days): todo.md:1 - [ ] see [[gone]]\n"
+    );
+    let report: Value = serde_json::from_str(&vault.stdout(&["doctor", "--json"])).unwrap();
+    assert_eq!(report["orphans"], json!(["todo.md"]));
+    assert_eq!(report["stale_tasks"], json!([]));
+    let replies = vault.mcp(&[call(1, "doctor", json!({"stale_days": 0}))]);
+    let report: Value = serde_json::from_str(tool_text(&replies[0])).unwrap();
+    assert_eq!(report["stale_tasks"][0]["line"], 1);
 
     let mut after = BTreeMap::new();
     contents(&vault.0, &mut after);
@@ -254,7 +280,15 @@ fn mcp_serves_the_read_queries_without_changing_the_vault() {
         .collect();
     assert_eq!(
         tools,
-        ["search", "context", "read", "backlinks", "tags", "propose"]
+        [
+            "search",
+            "context",
+            "read",
+            "backlinks",
+            "tags",
+            "doctor",
+            "propose"
+        ]
     );
     assert!(tool_text(&replies[2]).contains("notes/Plan.md"));
     assert!(tool_text(&replies[3]).contains("plan the rollout"));

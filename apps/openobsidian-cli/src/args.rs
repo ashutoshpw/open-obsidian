@@ -1,7 +1,9 @@
 //! Command-line parsing.
 
 use crate::commands::{DEFAULT_CONTEXT_BUDGET, DEFAULT_SEARCH_BUDGET, DEFAULT_SEARCH_LIMIT, Query};
-use openobsidian_engine::{ContextOptions, DEFAULT_CONTEXT_FOLDER, SearchOptions};
+use openobsidian_engine::{
+    ContextOptions, DEFAULT_CONTEXT_FOLDER, DEFAULT_STALE_DAYS, SearchOptions,
+};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -20,6 +22,8 @@ Commands:
   read <path>                   Print one file
   backlinks <path>              List notes linking to a file
   tags [tag]                    Count tags, or list the notes with one tag
+  doctor                        List broken and ambiguous links, orphans, identical files
+    [--stale-days <n>]            and open tasks in notes unchanged for n days (default 30)
   propose                       Queue a change from JSON on standard input for review
   mcp                           Serve the commands above as MCP tools over stdio
 
@@ -54,6 +58,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     let mut budget = None;
     let mut project = None;
     let mut folder = None;
+    let mut stale_days = None;
     let mut exclude = Vec::new();
     let mut positional = Vec::new();
     let mut options_ended = false;
@@ -74,15 +79,15 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
                     vault = Some(PathBuf::from(value));
                     continue;
                 }
-                Some(option @ ("--limit" | "--budget")) => {
+                Some(option @ ("--limit" | "--budget" | "--stale-days")) => {
                     let value = arguments.next().and_then(|value| value.into_string().ok());
                     let value = value
                         .and_then(|value| value.parse::<usize>().ok())
                         .ok_or_else(|| format!("{option} needs a whole number"))?;
-                    if option == "--limit" {
-                        limit = Some(value);
-                    } else {
-                        budget = Some(value);
+                    match option {
+                        "--limit" => limit = Some(value),
+                        "--budget" => budget = Some(value),
+                        _ => stale_days = Some(value),
                     }
                     continue;
                 }
@@ -119,6 +124,9 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     }
     if budget.is_some() && !matches!(command.as_str(), "search" | "context") {
         return Err("--budget only applies to search and context".to_owned());
+    }
+    if stale_days.is_some() && command != "doctor" {
+        return Err("--stale-days only applies to doctor".to_owned());
     }
     if folder.is_some() && command != "context" {
         return Err("--folder only applies to context".to_owned());
@@ -165,6 +173,9 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
             },
         },
         "read" => Query::Read { path: operand()? },
+        "doctor" => Query::Doctor {
+            stale_days: stale_days.map_or(DEFAULT_STALE_DAYS, |days| days as u64),
+        },
         "backlinks" => Query::Backlinks { path: operand()? },
         "tags" => Query::Tags {
             tag: positional.next(),
@@ -256,6 +267,8 @@ mod tests {
             &["propose", "a.md", "--vault", "v"],
             &["propose", "--budget", "1", "--vault", "v"],
             &["tags", "--force", "--vault", "v"],
+            &["tags", "--stale-days", "1", "--vault", "v"],
+            &["doctor", "extra", "--vault", "v"],
         ] {
             assert!(parse_words(words).is_err(), "{words:?}");
         }

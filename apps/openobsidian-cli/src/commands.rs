@@ -1,7 +1,8 @@
 //! The read-only vault queries shared by the subcommands and the MCP tools.
 
 use openobsidian_engine::{
-    CONTEXT_NOTICE, ContextOptions, LinkKind, SearchOptions, VaultReader, VaultReaderError,
+    CONTEXT_NOTICE, ContextOptions, HealthReport, LinkIssue, LinkKind, SearchOptions, VaultReader,
+    VaultReaderError,
 };
 use serde_json::{Value, json};
 
@@ -22,6 +23,9 @@ pub enum Query {
     },
     Read {
         path: String,
+    },
+    Doctor {
+        stale_days: u64,
     },
     Backlinks {
         path: String,
@@ -60,6 +64,7 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
                 "content": note.content,
             })
         }
+        Query::Doctor { stale_days } => health(reader.doctor(*stale_days)?),
         Query::Search { query, options } => {
             let search = reader.search(query, options)?;
             let hits: Vec<Value> = search
@@ -115,6 +120,75 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
             })
         }
     })
+}
+
+fn health(report: HealthReport) -> Value {
+    let links = |issues: Vec<LinkIssue>| {
+        issues
+            .into_iter()
+            .map(|issue| json!({"path": issue.path, "line": issue.line, "target": issue.target}))
+            .collect::<Vec<_>>()
+    };
+    let tasks: Vec<Value> = report
+        .stale_tasks
+        .into_iter()
+        .map(|task| {
+            json!({
+                "path": task.path,
+                "line": task.line,
+                "text": task.text,
+                "age_days": task.age_days,
+            })
+        })
+        .collect();
+    json!({
+        "unresolved_links": links(report.unresolved_links),
+        "ambiguous_links": links(report.ambiguous_links),
+        "orphans": report.orphans,
+        "duplicates": report.duplicates,
+        "stale_tasks": tasks,
+        "skipped": report.skipped,
+        "truncated_notes": report.truncated_notes,
+    })
+}
+
+/// One line per finding.
+fn health_text(result: &Value) -> String {
+    let rows = |key: &str| result[key].as_array().into_iter().flatten();
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let mut lines = Vec::new();
+    for (key, label) in [
+        ("unresolved_links", "unresolved link"),
+        ("ambiguous_links", "ambiguous link"),
+    ] {
+        lines.extend(rows(key).map(|row| {
+            format!(
+                "{label}: {}:{} {}",
+                text(&row["path"]),
+                row["line"],
+                text(&row["target"])
+            )
+        }));
+    }
+    lines.extend(rows("orphans").map(|path| format!("orphan: {}", text(path))));
+    lines.extend(rows("duplicates").map(|group| {
+        let paths: Vec<String> = group.as_array().into_iter().flatten().map(text).collect();
+        format!("identical: {}", paths.join(", "))
+    }));
+    lines.extend(rows("stale_tasks").map(|row| {
+        format!(
+            "stale task ({} days): {}:{} {}",
+            row["age_days"],
+            text(&row["path"]),
+            row["line"],
+            text(&row["text"])
+        )
+    }));
+    // Note text stays on its own line, so it cannot pose as another finding.
+    lines
+        .iter()
+        .map(|line| line.replace(['\n', '\r'], " ") + "\n")
+        .collect()
 }
 
 /// A citation line followed by the passage, indented so note text cannot pose as a citation.
@@ -203,6 +277,7 @@ pub fn text(query: &Query, result: &Value) -> String {
             format!("{CONTEXT_NOTICE}\n{sections}")
         }
         Query::Read { .. } => field(result, "content"),
+        Query::Doctor { .. } => health_text(result),
         Query::Search { .. } => rows("hits").iter().map(passage_text).collect(),
         Query::Backlinks { .. } => rows("backlinks")
             .iter()

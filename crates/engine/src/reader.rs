@@ -92,9 +92,7 @@ impl VaultReader {
         query: &str,
         options: &SearchOptions,
     ) -> Result<VaultSearch, VaultReaderError> {
-        let mut files = Vec::new();
-        let mut skipped = Vec::new();
-        list_files(self.root.path(), Path::new(""), &mut files, &mut skipped)?;
+        let (files, mut skipped) = self.files()?;
         let mut notes = Vec::new();
         for path in files.into_iter().filter(|path| is_note(path)) {
             match self.read(&path) {
@@ -118,9 +116,7 @@ impl VaultReader {
     /// Notes that are too large, unreadable or not UTF-8 are listed in [`VaultIndex::skipped`],
     /// as are folders (with a trailing `/`) that could not be listed.
     pub fn index(&self) -> Result<VaultIndex, VaultReaderError> {
-        let mut files = Vec::new();
-        let mut unread = Vec::new();
-        list_files(self.root.path(), Path::new(""), &mut files, &mut unread)?;
+        let (files, mut unread) = self.files()?;
         let mut notes = Vec::new();
         for path in files.iter().filter(|path| is_note(path)) {
             match self
@@ -135,6 +131,18 @@ impl VaultReader {
         index.skipped.extend(unread);
         index.skipped.sort();
         Ok(index)
+    }
+
+    pub(crate) fn root(&self) -> &VaultRoot {
+        &self.root
+    }
+
+    /// The readable files of the vault, and the folders that could not be listed.
+    pub(crate) fn files(&self) -> Result<(Vec<String>, Vec<String>), VaultReaderError> {
+        let mut files = Vec::new();
+        let mut skipped = Vec::new();
+        list_files(self.root.path(), Path::new(""), &mut files, &mut skipped)?;
+        Ok((files, skipped))
     }
 
     /// True when nothing is at a vault-relative path.
@@ -218,7 +226,7 @@ impl VaultReader {
     }
 }
 
-fn is_note(path: &str) -> bool {
+pub(crate) fn is_note(path: &str) -> bool {
     Path::new(path)
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
