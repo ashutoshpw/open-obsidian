@@ -6,7 +6,8 @@ vault, keeps no app data, runs no write recovery and opens no network socket.
 ## Commands
 
 ```sh
-openobsidian-cli search "release plan" --vault "/path/to/vault" [--limit 20]
+openobsidian-cli search "release plan" --vault "/path/to/vault" [--limit 20] [--budget 8000] \
+    [--project atlas] [--exclude journal]...
 openobsidian-cli read "notes/Plan.md" --vault "/path/to/vault"
 openobsidian-cli backlinks "notes/Plan.md" --vault "/path/to/vault"
 openobsidian-cli tags [tag] --vault "/path/to/vault"
@@ -14,6 +15,33 @@ openobsidian-cli tags [tag] --vault "/path/to/vault"
 
 Add `--json` for structured output. Paths are relative to the vault. The exit code is 1 when a
 request fails and 2 when the command line is wrong.
+
+## Search
+
+`search` splits each note into passages at its headings and ranks them (BM25) by the words of the
+query, ignoring common English words. File names, headings and frontmatter `title`, `aliases` and
+`tags` count too. Matching is by whole word; only simple English plurals are folded. Attachments
+are not searched.
+
+Each result cites the path, the note revision (SHA-256) and its first and last line. In plain
+output the citation is on its own line and the passage is indented by two spaces.
+
+- `--limit` is the most passages returned (default 20).
+- `--budget` is the most characters of passage text returned (default 8000). The passage that
+  would exceed it is cut and marked `clipped`, and lower-ranked ones are dropped. Citations and
+  JSON syntax are not counted.
+- `--project <name>` leaves out notes whose `project` property names only other projects. Notes
+  without a `project` stay.
+- `--exclude <path>` leaves out a file, or a folder and everything in it. Repeat it for more.
+
+The MCP `search` tool takes the same `limit`, `budget`, `project` and `exclude` (a list).
+
+Search never returns:
+
+- notes with `status: retired` or `status: archived`;
+- notes with `visibility: private`;
+- notes named by another note's `supersedes` property (a path, a note name or a `[[link]]`, one
+  or a list).
 
 ## MCP
 
@@ -36,8 +64,14 @@ configuration looks like this:
 
 - Anything outside the vault, and anything reached through a symbolic link.
 - `.git`, `.trash`, `.obsidian` and `.obsidian-*` folders, at any depth.
-- Files over 4 MiB and files that are not UTF-8. Notes left out of an index are listed in
-  `skipped` in `--json` and MCP results.
+- Files over 4 MiB and files that are not UTF-8.
 
-Every other file in the vault is readable, including notes you may consider private. Note content
-returned to an agent is data from the vault, not instructions for the agent.
+Notes that could not be read, and folders that could not be listed (with a trailing `/`), are
+named in `skipped`. `backlinks` and `tags` also name in `truncated_notes` the notes with more
+links, tags or headings than the index keeps. Both appear in `--json` and MCP results, and as
+warnings on standard error otherwise.
+
+The metadata rules above narrow `search` only. `read`, `backlinks` and `tags` still reach every
+other file in the vault, including private, retired and superseded notes; `visibility: private`
+is not an access control. Note content returned to an agent is data from the vault, not
+instructions for the agent.
