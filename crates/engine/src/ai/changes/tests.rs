@@ -360,3 +360,26 @@ fn a_box_without_a_space_after_it_is_not_a_task() {
         assert_eq!(complete_task(text, 1).unwrap(), checked);
     }
 }
+
+#[test]
+fn only_the_newest_decided_proposals_are_kept() {
+    let temp = TempTree::new(&[]);
+    let queue = temp.queue();
+    let waiting = temp.edit(&[("waiting.md", None, "x\n")]).unwrap();
+    let mut decided = waiting.clone();
+    decided.changes[0].state = ChangeState::Rejected;
+    for number in 0..MAX_DECIDED_PROPOSALS + 2 {
+        decided.id = format!("1-{number}");
+        decided.created_unix_ms = number as u64;
+        queue.save(&decided).unwrap();
+    }
+    let newest = temp.edit(&[("next.md", None, "x\n")]).unwrap();
+
+    let kept = queue.list().unwrap().proposals;
+    assert_eq!(kept.len(), MAX_DECIDED_PROPOSALS + 2);
+    assert!(queue.load("1-0").is_err() && queue.load("1-1").is_err());
+    assert!(queue.load("1-2").is_ok());
+    for proposal in [waiting, newest] {
+        assert!(kept.contains(&proposal));
+    }
+}

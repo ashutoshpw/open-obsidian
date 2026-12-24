@@ -33,6 +33,10 @@ by the same path in both; a symbolic link to it counts as a different path.
 The queue is an ordinary folder of your user account. It is not protected against other programs
 running as you, which could write to the vault directly anyway.
 
+Proposals with nothing left to decide are kept for review and undo, but only the newest 100 by
+creation time. Older ones are removed when the next proposal is queued, and can no longer be
+undone from the app; the vault's recovery history is unaffected.
+
 ## Reviewing
 
 Open **Proposed changes** in the app, then **Review** a file to see its diff, and **Accept** or

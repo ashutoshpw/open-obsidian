@@ -22,6 +22,9 @@ pub const MAX_PROPOSAL_FILES: usize = 20;
 pub const MAX_PROPOSAL_BYTES: usize = 8 * 1024 * 1024;
 /// Most proposals with undecided changes a queue accepts.
 pub const MAX_PENDING_PROPOSALS: usize = 100;
+/// Most fully decided proposals a queue keeps; older ones, and their undo, are removed when
+/// a new proposal is queued.
+pub const MAX_DECIDED_PROPOSALS: usize = 100;
 /// JSON escaping can grow text at most sixfold.
 const MAX_PROPOSAL_FILE_BYTES: u64 = 6 * MAX_PROPOSAL_BYTES as u64 + 1024 * 1024;
 const MAX_TITLE_CHARS: usize = 200;
@@ -148,6 +151,15 @@ pub struct Proposal {
     pub changes: Vec<ProposedChange>,
 }
 
+impl Proposal {
+    /// True while any change awaits a decision.
+    pub fn is_pending(&self) -> bool {
+        self.changes
+            .iter()
+            .any(|change| change.state == ChangeState::Pending)
+    }
+}
+
 /// The queued proposals, newest first, and the queue files that could not be read.
 #[derive(Debug, Default)]
 pub struct ProposalList {
@@ -257,17 +269,12 @@ impl ProposalQueue {
                 "the proposal holds more than {MAX_PROPOSAL_BYTES} bytes of text"
             )));
         }
-        let pending = self
+        let (pending, decided): (Vec<Proposal>, Vec<Proposal>) = self
             .list()?
             .proposals
-            .iter()
-            .filter(|proposal| {
-                proposal
-                    .changes
-                    .iter()
-                    .any(|change| change.state == ChangeState::Pending)
-            })
-            .count();
+            .into_iter()
+            .partition(Proposal::is_pending);
+        let pending = pending.len();
         if pending >= MAX_PENDING_PROPOSALS {
             return Err(invalid(format!(
                 "{MAX_PENDING_PROPOSALS} proposals already await review"
@@ -290,6 +297,14 @@ impl ProposalQueue {
             evidence,
             changes,
         };
+        // Before saving, so that a failure here does not report a queued proposal as refused.
+        // The list is newest first.
+        for old in decided.iter().skip(MAX_DECIDED_PROPOSALS) {
+            match fs::remove_file(self.file(&old.id)?) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
         self.save(&proposal)?;
         Ok(proposal)
     }
