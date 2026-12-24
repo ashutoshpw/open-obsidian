@@ -12,6 +12,7 @@ Commands:
   read <path>                   Print one file
   backlinks <path>              List notes linking to a file
   tags [tag]                    Count tags, or list the notes with one tag
+  mcp                           Serve the commands above as MCP tools over stdio
 
 All commands only read the vault. Put -- before an argument that starts with a dash.
 ";
@@ -19,6 +20,9 @@ All commands only read the vault. Put -- before an argument that starts with a d
 #[derive(Debug, Eq, PartialEq)]
 pub enum Command {
     Help,
+    Mcp {
+        vault: PathBuf,
+    },
     Query {
         vault: PathBuf,
         json: bool,
@@ -74,6 +78,17 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     let command = positional.next().ok_or("missing command")?;
     if limit.is_some() && command != "search" {
         return Err("--limit only applies to search".to_owned());
+    }
+    if command == "mcp" {
+        if json {
+            return Err("--json does not apply to mcp".to_owned());
+        }
+        if let Some(extra) = positional.next() {
+            return Err(format!("unexpected argument {extra}"));
+        }
+        return Ok(Command::Mcp {
+            vault: vault.ok_or("--vault <dir> is required")?,
+        });
     }
     let mut operand = || {
         positional

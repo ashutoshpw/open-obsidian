@@ -2,6 +2,7 @@
 
 mod args;
 mod commands;
+mod mcp;
 
 use args::Command;
 use openobsidian_engine::VaultReader;
@@ -30,6 +31,10 @@ fn execute(command: Command) -> Result<(), Box<dyn Error>> {
     let mut output = io::stdout().lock();
     match command {
         Command::Help => output.write_all(args::USAGE.as_bytes())?,
+        Command::Mcp { vault } => {
+            let reader = VaultReader::open(vault)?;
+            mcp::serve(&reader, io::stdin().lock(), &mut output)?;
+        }
         Command::Query { vault, json, query } => {
             let reader = VaultReader::open(vault)?;
             let result = commands::run(&reader, &query)?;

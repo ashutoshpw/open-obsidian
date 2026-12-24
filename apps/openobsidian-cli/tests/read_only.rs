@@ -2,9 +2,12 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde_json::{Value, json};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -49,6 +52,31 @@ impl TempVault {
     }
 }
 
+impl TempVault {
+    /// Sends each line to an `mcp` process and returns its replies.
+    fn mcp(&self, lines: &[String]) -> Vec<Value> {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_openobsidian-cli"))
+            .args(["mcp", "--vault"])
+            .arg(&self.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        for line in lines {
+            writeln!(input, "{line}").unwrap();
+        }
+        drop(input);
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+}
+
 impl Drop for TempVault {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -82,11 +110,10 @@ fn commands_answer_without_changing_the_vault() {
     assert_eq!(vault.stdout(&["tags"]), "project\t1\n");
     assert_eq!(vault.stdout(&["tags", "#project"]), "home.md\n");
 
-    let read: serde_json::Value =
-        serde_json::from_str(&vault.stdout(&["read", "home.md", "--json"])).unwrap();
+    let read: Value = serde_json::from_str(&vault.stdout(&["read", "home.md", "--json"])).unwrap();
     assert_eq!(read["path"], "home.md");
     assert_eq!(read["revision"].as_str().unwrap().len(), 64);
-    let search: serde_json::Value =
+    let search: Value =
         serde_json::from_str(&vault.stdout(&["search", "rollout", "--json"])).unwrap();
     assert_eq!(search["hits"][0]["path"], "notes/Plan.md");
 
@@ -116,4 +143,91 @@ fn hidden_and_outside_paths_fail() {
 fn usage_errors_exit_with_two() {
     let vault = TempVault::new();
     assert_eq!(vault.run(&["delete", "home.md"]).status.code(), Some(2));
+}
+
+fn call(id: u64, name: &str, arguments: Value) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    })
+    .to_string()
+}
+
+fn tool_text(reply: &Value) -> &str {
+    reply["result"]["content"][0]["text"].as_str().unwrap()
+}
+
+#[test]
+fn mcp_serves_the_read_queries_without_changing_the_vault() {
+    let vault = TempVault::new();
+    let mut before = BTreeMap::new();
+    contents(&vault.0, &mut before);
+
+    let replies = vault.mcp(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": "2025-06-18"}})
+        .to_string(),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string(),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).to_string(),
+        call(3, "search", json!({"query": "rollout"})),
+        call(4, "read", json!({"path": "notes/Plan.md"})),
+        call(5, "backlinks", json!({"path": "notes/Plan.md"})),
+        call(6, "tags", json!({})),
+        call(7, "read", json!({"path": ".git/HEAD"})),
+        call(8, "read", json!({"path": "../outside.md"})),
+    ]);
+    assert_eq!(replies.len(), 8, "the notification gets no reply");
+    assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
+    let tools: Vec<&str> = replies[1]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(tools, ["search", "read", "backlinks", "tags"]);
+    assert!(tool_text(&replies[2]).contains("notes/Plan.md"));
+    assert!(tool_text(&replies[3]).contains("plan the rollout"));
+    assert!(tool_text(&replies[4]).contains("home.md"));
+    assert!(tool_text(&replies[5]).contains("project"));
+    for reply in &replies[6..] {
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert!(!tool_text(reply).contains("refs/heads"));
+    }
+
+    let mut after = BTreeMap::new();
+    contents(&vault.0, &mut after);
+    assert_eq!(before, after);
+}
+
+#[test]
+fn mcp_rejects_bad_messages_and_keeps_serving() {
+    let vault = TempVault::new();
+    let replies = vault.mcp(&[
+        "not json".to_owned(),
+        "[]".to_owned(),
+        "x".repeat(2 * 1024 * 1024),
+        json!({"jsonrpc": "2.0", "id": "a", "method": "resources/list"}).to_string(),
+        call(2, "write", json!({"path": "home.md"})),
+        call(3, "read", json!({})),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "ping"}).to_string(),
+    ]);
+    let codes: Vec<Option<i64>> = replies
+        .iter()
+        .map(|reply| reply["error"]["code"].as_i64())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            Some(-32700),
+            Some(-32600),
+            Some(-32600),
+            Some(-32601),
+            Some(-32602),
+            Some(-32602),
+            None,
+        ]
+    );
+    assert_eq!(replies[3]["id"], "a");
 }
