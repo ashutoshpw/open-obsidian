@@ -8,13 +8,15 @@ vault, keeps no app data, runs no write recovery and opens no network socket.
 ```sh
 openobsidian-cli search "release plan" --vault "/path/to/vault" [--limit 20] [--budget 8000] \
     [--project atlas] [--exclude journal]...
+openobsidian-cli context --vault "/path/to/vault" [--folder agent] [--budget 8000]
 openobsidian-cli read "notes/Plan.md" --vault "/path/to/vault"
 openobsidian-cli backlinks "notes/Plan.md" --vault "/path/to/vault"
 openobsidian-cli tags [tag] --vault "/path/to/vault"
 ```
 
 Add `--json` for structured output. Paths are relative to the vault. The exit code is 1 when a
-request fails and 2 when the command line is wrong.
+request fails and 2 when the command line is wrong. `context` is described in
+[session-context.md](session-context.md).
 
 ## Search
 
@@ -51,7 +53,7 @@ not hide each other; the result names them in `warnings`.
 ## MCP
 
 `openobsidian-cli mcp --vault "/path/to/vault"` speaks the Model Context Protocol over standard
-input and output and offers the tools `search`, `read`, `backlinks` and `tags`. A client
+input and output and offers the tools `search`, `context`, `read`, `backlinks` and `tags`. A client
 configuration looks like this:
 
 ```json

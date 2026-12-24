@@ -9,3 +9,4 @@
   It does not exercise the milestone code, so it does not gate these milestones. It still needs its own fix.
 - M1 pushed at `1d2e51f`; Opus review passed.
 - M2 reviewed locally; minor findings carried into M3.
+- M2 review findings fixed (`e0b5305`); M3 implemented locally, awaiting review, push and CI.
