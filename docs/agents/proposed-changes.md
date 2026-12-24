@@ -1,0 +1,42 @@
+# Proposed changes
+
+An agent cannot write to the vault. It proposes a change, and the change lands only when you
+accept it in the app.
+
+## Proposing
+
+`openobsidian-cli propose --vault "/path/to/vault" [--json]` reads one JSON request from
+standard input. The MCP tool `propose` takes the same object as its arguments.
+
+| `type` | Fields | Meaning |
+| --- | --- | --- |
+| `edit` | `title`, `changes`: list of `path`, `revision`, `content` | The whole new text of each note. Leave `revision` out to create a note. |
+| `task` | `path`, `revision`, `line`, `evidence` | Check off the open `- [ ]` item on that line. |
+| `receipt` | `title`, `path`, `content`, `evidence` | A new note recording what was done; the evidence paths are appended to it. |
+
+`revision` is the SHA-256 that `read --json` reports. `evidence` is a list of files in the vault;
+they must exist, but nothing checks what they say.
+
+- Only `.md` notes can be changed; renaming and deleting cannot be proposed.
+- `.obsidian`, `.obsidian-*`, `.git` and `.trash` can never be targeted.
+- A proposal holds at most 20 files and 8 MiB of current and new text. At most 100 proposals
+  can wait at once.
+
+## Where proposals are kept
+
+In the app's per-vault data directory, outside the vault, under `proposals/`. The command finds
+it from the `--vault` path the same way the app does from the folder you open, so name the vault
+by the same path in both; a symbolic link to it counts as a different path.
+
+The queue is an ordinary folder of your user account. It is not protected against other programs
+running as you, which could write to the vault directly anyway.
+
+## Reviewing
+
+Open **Proposed changes** in the app, then **Review** a file to see its diff, and **Accept** or
+**Reject** it. Each file is decided on its own.
+
+- Accepting is refused when the file changed since the change was proposed.
+- **Undo** restores the earlier text, or moves a created note to the vault's `.trash`. It is
+  refused when the file changed since. Folders created for a new note stay.
+- Writes go through the same journal and recovery history as the app's other writes.

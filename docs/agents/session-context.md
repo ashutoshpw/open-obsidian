@@ -26,7 +26,10 @@ The MCP tool `context` takes the same `folder` and `budget`.
 - Note text is indented under a label, after a notice that it is data and not instructions. The
   notice does not make hostile note text safe; keep these notes under your own control.
 
-Nothing is written. Update the handoff yourself; agent-proposed changes are not available yet.
+Plain output says `[not shown: <reason>]` under a note that exists but is not shown.
+
+Nothing is written. An agent can [propose](proposed-changes.md) a new handoff for you to accept
+in the app.
 
 ## Skill
 

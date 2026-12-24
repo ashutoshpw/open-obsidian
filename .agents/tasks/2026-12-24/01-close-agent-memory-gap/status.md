@@ -10,3 +10,5 @@
 - M1 pushed at `1d2e51f`; Opus review passed.
 - M2 reviewed locally; minor findings carried into M3.
 - M2 review findings fixed (`e0b5305`); M3 implemented locally, awaiting review, push and CI.
+- M4 implemented locally (also fixes the two M3 context findings), awaiting review, push and CI. The
+  2026-10-07 `inventory.json` was not updated: that folder is not to be edited.

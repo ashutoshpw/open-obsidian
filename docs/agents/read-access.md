@@ -1,7 +1,9 @@
-# Read-only agent access
+# Agent access
 
-`openobsidian-cli` lets a script or an AI agent search and read a vault. It never writes inside the
-vault, keeps no app data, runs no write recovery and opens no network socket.
+`openobsidian-cli` lets a script or an AI agent search and read a vault, and propose changes to
+it. It never writes inside the vault, runs no write recovery and opens no network socket. Only
+`propose` stores anything, in the app's data directory; see
+[proposed-changes.md](proposed-changes.md).
 
 ## Commands
 
@@ -53,7 +55,7 @@ not hide each other; the result names them in `warnings`.
 ## MCP
 
 `openobsidian-cli mcp --vault "/path/to/vault"` speaks the Model Context Protocol over standard
-input and output and offers the tools `search`, `context`, `read`, `backlinks` and `tags`. A client
+input and output and offers the tools `search`, `context`, `read`, `backlinks`, `tags` and `propose`. A client
 configuration looks like this:
 
 ```json
