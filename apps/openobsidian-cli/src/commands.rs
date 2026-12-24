@@ -45,6 +45,7 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
                         "path": section.path,
                         "revision": section.revision_sha256,
                         "clipped": section.clipped,
+                        "unavailable": section.unavailable,
                         "text": section.text,
                     })
                 })
@@ -152,7 +153,13 @@ fn section_text(section: &Value) -> String {
     );
     let text = section["text"].as_str().unwrap_or_default();
     let clipped = section["clipped"] == true;
-    if !text.is_empty() {
+    if let Some(reason) = section["unavailable"].as_str() {
+        // The reason may quote a path; keep it on the label's own line.
+        output.push_str(&format!(
+            "[not shown: {}]\n",
+            reason.replace(['\n', '\r'], " ")
+        ));
+    } else if !text.is_empty() {
         push_indented(&mut output, text);
     } else if !clipped {
         output.push_str("(empty)\n");

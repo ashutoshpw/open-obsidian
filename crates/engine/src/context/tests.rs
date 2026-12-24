@@ -91,6 +91,7 @@ fn hidden_and_unreadable_notes_are_not_shown() {
     let context = vault.context("agent", 100).unwrap();
     assert_eq!(texts(&context), ["", "", ""]);
     assert_eq!(context.warnings.len(), 3, "{:?}", context.warnings);
+    assert!(context.sections.iter().all(|s| s.unavailable.is_some()));
 }
 
 #[test]
@@ -124,4 +125,17 @@ fn a_budget_is_shared_and_never_exceeded() {
         assert!(section.clipped, "{section:?}");
         assert!(section.text.ends_with("ünïcode line"), "{section:?}");
     }
+}
+
+#[test]
+fn a_long_paragraph_is_cut_at_a_word_instead_of_collapsing_to_its_heading() {
+    let paragraph = format!("# Handoff\n\n{}", "word ".repeat(100));
+    let vault = TempVault::new(&[("agent/handoff.md", &paragraph)]);
+    let context = vault.context("agent", 63).unwrap();
+    let section = &context.sections[2];
+    assert_eq!(
+        section.text,
+        format!("# Handoff\n\n{}", ["word"; 10].join(" "))
+    );
+    assert!(section.clipped);
 }

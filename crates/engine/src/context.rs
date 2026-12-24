@@ -38,6 +38,8 @@ pub struct ContextSection {
     pub revision_sha256: Option<String>,
     /// Empty when the note is missing, hidden, unreadable or has nothing open.
     pub text: String,
+    /// Why an existing note is not shown; `None` when it was read or is missing.
+    pub unavailable: Option<String>,
     /// True when the budget cut the text short; read `path` for the rest.
     pub clipped: bool,
 }
@@ -67,6 +69,7 @@ impl VaultReader {
                     path,
                     revision_sha256: None,
                     text: String::new(),
+                    unavailable: None,
                     clipped: false,
                 };
                 if self.is_missing(&section.path) {
@@ -82,12 +85,18 @@ impl VaultReader {
                             };
                             section.revision_sha256 = Some(note.revision_sha256);
                         }
-                        None => warnings.push(format!(
-                            "not shown, hidden by its metadata: {}",
-                            section.path
-                        )),
+                        None => {
+                            section.unavailable = Some("hidden by its metadata".to_owned());
+                            warnings.push(format!(
+                                "not shown, hidden by its metadata: {}",
+                                section.path
+                            ));
+                        }
                     },
-                    Err(error) => warnings.push(format!("not shown: {}: {error}", section.path)),
+                    Err(error) => {
+                        section.unavailable = Some(error.to_string());
+                        warnings.push(format!("not shown: {}: {error}", section.path));
+                    }
                 }
                 section
             })
@@ -120,18 +129,27 @@ fn fit(sections: &mut [ContextSection], budget: usize) {
     }
 }
 
-/// At most `allowed` characters of `text`, ending at a line end when there is one.
+/// At most `allowed` characters of `text`, ending at a line end or else at a word end. A
+/// boundary is used only when it keeps at least half of what is allowed, so a long paragraph
+/// does not collapse to the heading above it.
 fn cut(text: &str, allowed: usize) -> String {
     let end = text
         .char_indices()
         .nth(allowed)
         .map_or(text.len(), |(end, _)| end);
     let (kept, rest) = text.split_at(end);
-    let kept = match kept.rfind('\n') {
-        Some(line_end) if !rest.starts_with('\n') => &kept[..line_end],
-        _ => kept,
-    };
-    kept.trim_end().to_owned()
+    if rest.starts_with('\n') {
+        return kept.trim_end().to_owned();
+    }
+    let enough = |boundary: &usize| kept[..*boundary].trim_end().chars().count() >= allowed / 2;
+    let boundary = kept.rfind('\n').filter(enough).or_else(|| {
+        if rest.starts_with(char::is_whitespace) {
+            None
+        } else {
+            kept.rfind(char::is_whitespace).filter(enough)
+        }
+    });
+    kept[..boundary.unwrap_or(end)].trim_end().to_owned()
 }
 
 /// Unix line ends, without blank lines before or after the text.

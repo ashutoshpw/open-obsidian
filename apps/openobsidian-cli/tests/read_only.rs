@@ -342,3 +342,26 @@ fn context_prints_labelled_sections_and_marks_clipped_ones() {
     contents(&vault.0, &mut after);
     assert_eq!(before, after);
 }
+
+#[test]
+fn context_says_on_stdout_when_a_note_is_hidden_or_unreadable() {
+    let vault = TempVault::new();
+    fs::create_dir_all(vault.0.join("agent")).unwrap();
+    fs::write(
+        vault.0.join("agent/rules.md"),
+        "---\nvisibility: private\n---\nsecret\n",
+    )
+    .unwrap();
+    fs::write(vault.0.join("agent/handoff.md"), [0xff, 0xfe]).unwrap();
+
+    let text = vault.stdout(&["context"]);
+    assert!(
+        text.contains("## rules (agent/rules.md)\n[not shown: hidden by its metadata]\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("## last handoff (agent/handoff.md)\n[not shown: file is not valid UTF-8"),
+        "{text}"
+    );
+    assert!(!text.contains("secret"));
+}
