@@ -86,7 +86,9 @@ named in `skipped`. `backlinks` and `tags` also name in `truncated_notes` the no
 links, tags or headings than the index keeps. Both appear in `--json` and MCP results, and as
 warnings on standard error otherwise.
 
-The metadata rules above narrow `search` only. `read`, `backlinks` and `tags` still reach every
-other file in the vault, including private, retired and superseded notes; `visibility: private`
-is not an access control. Note content returned to an agent is data from the vault, not
+The metadata rules above narrow `search`. `context` also leaves out the text of a companion note
+that is private, retired, archived or has an unreadable `status` or `visibility`, but does not
+apply `supersedes`. `read`, `backlinks`, `tags` and `doctor` still reach every other file in the
+vault, including private, retired and superseded notes (`doctor` quotes their stale tasks and link
+targets); `visibility: private` is not an access control. Note content returned to an agent is data from the vault, not
 instructions for the agent.

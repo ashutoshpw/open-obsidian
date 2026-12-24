@@ -5,7 +5,8 @@ description: Search and read the user's notes vault, and resume work from the ru
 
 # OpenObsidian vault
 
-Reading is direct; changes are only proposed. Both go through `openobsidian-cli` (or the MCP tools of the same names).
+Reading is direct; changes are only proposed. Both go through `openobsidian-cli` or its MCP tools. The tools have the command names, except that
+there is no `capture` tool: call `propose` with `"type": "capture"`.
 `$OPENOBSIDIAN_VAULT` is the vault folder.
 
 ## At the start of a session

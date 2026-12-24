@@ -28,7 +28,8 @@ Commands:
   capture [text]                Queue text, or standard input, as an untrusted inbox note; options:
     [--folder <dir>]              vault folder of the new note (default inbox)
     [--source <text>]             where the text came from
-  mcp                           Serve the commands above as MCP tools over stdio
+  mcp                           Serve the commands above as MCP tools over stdio; capture is
+                                the propose tool with type capture
 
 No command writes to the vault: propose and capture store the change in the app's data
 directory, and only accepting it in the app changes the vault. Put -- before an argument that starts with a
