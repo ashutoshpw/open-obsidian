@@ -38,6 +38,16 @@ Proposals with nothing left to decide are kept for review and undo, but only the
 creation time. Older ones are removed when the next proposal is queued, and can no longer be
 undone from the app; the vault's recovery history is unaffected.
 
+Each record is a `<id>.json` file holding the old and new text of its notes. The app data
+directory is `vaults/<24 hex digits>/` under `$XDG_CONFIG_HOME/OpenObsidian` or
+`~/.config/OpenObsidian` on Linux, `~/Library/Application Support/OpenObsidian` on macOS and
+`%APPDATA%\OpenObsidian` on Windows.
+
+Removing recovery history at uninstall (`--uninstall-cleanup --remove-recovery-history`) also
+removes the records with nothing left to decide. It keeps records with a change still waiting,
+records it cannot read, and `*.tmp` files left by an interrupted save, which hold note text too.
+To remove those, close the app and delete the `proposals` folder.
+
 ## Reviewing
 
 Open **Proposed changes** in the app, then **Review** a file to see its diff, and **Accept** or

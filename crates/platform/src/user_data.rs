@@ -18,6 +18,8 @@ const VAULT_DATA_MARKER_CONTENT: &[u8] = b"openobsidian-vault-data-v1\n";
 const VAULT_DATA_ID_LENGTH: usize = 24;
 const MAX_CLEANUP_JOURNAL_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PENDING_JOURNAL_OPERATIONS: usize = 100_000;
+/// No smaller than the largest proposal record the engine reads back.
+const MAX_CLEANUP_PROPOSAL_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum UserDataError {
@@ -270,7 +272,8 @@ fn with_preparation_operation<T>(
 /// Apply explicit cleanup choices to OpenObsidian-owned data in the current user's data root.
 ///
 /// Only the root `cache` and per-vault `cache`, `recovery`, and `failed` directories are
-/// eligible. Vault files, unresolved `conflicts`, operation journals and their required
+/// eligible, plus, as recovery history, the records of fully decided proposals under
+/// per-vault `proposals`. Pending and unreadable proposals are preserved. Vault files, unresolved `conflicts`, operation journals and their required
 /// recovery images, the ownership marker, and unknown paths are preserved. The OS
 /// package/uninstaller should call this function only after its own explicit cleanup
 /// confirmation and after the desktop process has exited.
@@ -288,6 +291,7 @@ pub fn cleanup_user_data(
 struct UserDataCleanupPlan {
     app_cache: Vec<PathBuf>,
     recovery_history: Vec<PathBuf>,
+    decided_proposals: Vec<PathBuf>,
     preserved_journal_recovery_directories: usize,
 }
 
@@ -351,7 +355,10 @@ fn cleanup_user_data_under(
         },
         credentials,
         recovery_history: if selection.recovery_history {
-            remove_cleanup_directories(&plan.recovery_history)
+            remove_cleanup_files(
+                &plan.decided_proposals,
+                remove_cleanup_directories(&plan.recovery_history),
+            )
         } else {
             UserDataCleanupOutcome::NotSelected
         },
@@ -411,6 +418,10 @@ fn collect_user_data_cleanup_plan(
                 &vault_data_directory.join("failed"),
                 &mut plan.recovery_history,
             )?;
+            collect_decided_proposals(
+                &vault_data_directory.join("proposals"),
+                &mut plan.decided_proposals,
+            )?;
         }
     }
     Ok(plan)
@@ -424,6 +435,55 @@ fn collect_cleanup_directory(
         directories.push(path.to_path_buf());
     }
     Ok(())
+}
+
+/// Proposal records hold the old and new text of notes.
+fn collect_decided_proposals(
+    directory: &Path,
+    files: &mut Vec<PathBuf>,
+) -> Result<(), UserDataError> {
+    if !ensure_cleanup_directory(directory)? {
+        return Ok(());
+    }
+    for entry in fs::read_dir(directory)? {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+            && is_decided_proposal(&path)
+        {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// True only for a readable record in which every change has been decided. The record format
+/// belongs to the engine's proposal queue, which this crate may not depend on.
+fn is_decided_proposal(path: &Path) -> bool {
+    let is_small_file = fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.is_file()
+            && !is_windows_reparse_point(&metadata)
+            && metadata.len() <= MAX_CLEANUP_PROPOSAL_BYTES
+    });
+    if !is_small_file {
+        return false;
+    }
+    let Some(record) = fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    else {
+        return false;
+    };
+    record["changes"].as_array().is_some_and(|changes| {
+        !changes.is_empty()
+            && changes.iter().all(|change| {
+                matches!(
+                    change["state"].as_str(),
+                    Some("applied" | "rejected" | "undone")
+                )
+            })
+    })
 }
 
 fn ensure_cleanup_directory(path: &Path) -> Result<bool, UserDataError> {
@@ -549,6 +609,30 @@ fn remove_cleanup_directories(directories: &[PathBuf]) -> UserDataCleanupOutcome
         UserDataCleanupOutcome::Completed {
             removed_directories,
         }
+    }
+}
+
+/// Removes files after the directories; a failure turns `outcome` into a failed one.
+fn remove_cleanup_files(
+    files: &[PathBuf],
+    outcome: UserDataCleanupOutcome,
+) -> UserDataCleanupOutcome {
+    let mut failed = false;
+    for file in files {
+        match fs::remove_file(file) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => failed = true,
+        }
+    }
+    match outcome {
+        UserDataCleanupOutcome::Completed {
+            removed_directories,
+        } if failed => UserDataCleanupOutcome::Failed {
+            removed_directories,
+            reason: UserDataCleanupFailure::FileSystemFailed,
+        },
+        outcome => outcome,
     }
 }
 
@@ -1324,6 +1408,53 @@ mod tests {
         assert_eq!(report.preserved_journal_recovery_directories, 0);
         assert!(!vault_data.join("recovery").exists());
         assert!(vault_data.join("journal.jsonl").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn cleanup_removes_decided_proposals_and_keeps_the_rest() {
+        let root = unique_test_directory();
+        let vault_data = root.join("vaults/f37dd519f426bfdfeb4dbc3e");
+        let proposals = vault_data.join("proposals");
+        fs::create_dir_all(&proposals).unwrap();
+        ensure_app_data_root_marker(&root).unwrap();
+        ensure_owned_data_marker(&vault_data, VAULT_DATA_MARKER, VAULT_DATA_MARKER_CONTENT)
+            .unwrap();
+        let records = [
+            (
+                "1-decided.json",
+                r#"{"changes":[{"state":"applied"},{"state":"rejected"},{"state":"undone"}]}"#,
+                false,
+            ),
+            (
+                "2-pending.json",
+                r#"{"changes":[{"state":"applied"},{"state":"pending"}]}"#,
+                true,
+            ),
+            ("3-unknown.json", r#"{"changes":[{"state":"later"}]}"#, true),
+            ("4-empty.json", r#"{"changes":[]}"#, true),
+            ("5-damaged.json", "not json", true),
+            ("notes.txt", r#"{"changes":[{"state":"applied"}]}"#, true),
+        ];
+        for (name, text, _) in records {
+            fs::write(proposals.join(name), text).unwrap();
+        }
+        let cleanup = |selection| cleanup_user_data_under(&root, selection, None).unwrap();
+
+        cleanup(UserDataCleanupSelection {
+            app_cache: true,
+            ..UserDataCleanupSelection::default()
+        });
+        assert!(proposals.join("1-decided.json").exists());
+
+        let report = cleanup(UserDataCleanupSelection {
+            recovery_history: true,
+            ..UserDataCleanupSelection::default()
+        });
+        assert!(report.is_complete());
+        for (name, _, kept) in records {
+            assert_eq!(proposals.join(name).exists(), kept, "{name}");
+        }
         let _ = fs::remove_dir_all(root);
     }
 
