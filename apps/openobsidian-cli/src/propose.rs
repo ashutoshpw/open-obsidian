@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use std::error::Error;
 use std::path::Path;
 
-/// Longest accepted request on standard input, in bytes.
+/// Longest accepted request, on standard input or as an MCP message, in bytes. It leaves room
+/// for JSON escaping of the text a proposal may hold.
 pub const MAX_REQUEST_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Reads a request from its JSON form; the same object is the MCP tool's arguments.

@@ -21,6 +21,8 @@ they must exist, but nothing checks what they say.
 - `.obsidian`, `.obsidian-*`, `.git` and `.trash` can never be targeted.
 - A proposal holds at most 20 files and 8 MiB of current and new text. At most 100 proposals
   can wait at once.
+- One request, whether given to `propose` or sent as an MCP message, is at most 16 MiB of JSON.
+  An MCP message over that is refused under its own id.
 
 ## Where proposals are kept
 

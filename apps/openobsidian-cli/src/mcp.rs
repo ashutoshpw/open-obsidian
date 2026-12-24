@@ -12,8 +12,10 @@ use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 
-/// Longest accepted request line in bytes.
-const MAX_MESSAGE_BYTES: u64 = 1024 * 1024;
+/// Longest accepted request line in bytes; the same as the `propose` command reads.
+const MAX_MESSAGE_BYTES: u64 = propose::MAX_REQUEST_BYTES;
+/// Longest top-level member of an oversized message that is examined for the request id.
+const MAX_ID_MEMBER_BYTES: usize = 256;
 /// Supported protocol revisions, newest first.
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2024-11-05"];
 
@@ -39,11 +41,13 @@ pub fn serve(
             return Ok(());
         }
         let response = if count as u64 > MAX_MESSAGE_BYTES {
+            let mut id = IdScan::default();
+            id.feed(&line);
             if !line.ends_with(b"\n") {
-                input.skip_until(b'\n')?;
+                skip_line(&mut input, &mut id)?;
             }
             Some(failure(
-                Value::Null,
+                id.finish(),
                 INVALID_REQUEST,
                 "message is too large",
             ))
@@ -56,6 +60,91 @@ pub fn serve(
             writeln!(output, "{response}")?;
             output.flush()?;
         }
+    }
+}
+
+/// Consumes the rest of an oversized line, still looking for its id.
+fn skip_line(input: &mut impl BufRead, id: &mut IdScan) -> io::Result<()> {
+    loop {
+        let buffer = input.fill_buf()?;
+        if buffer.is_empty() {
+            return Ok(());
+        }
+        let end = buffer.iter().position(|byte| *byte == b'\n');
+        let used = end.map_or(buffer.len(), |end| end + 1);
+        id.feed(&buffer[..used]);
+        input.consume(used);
+        if end.is_some() {
+            return Ok(());
+        }
+    }
+}
+
+/// Finds the `id` member of a JSON object too large to parse, keeping only the short members of
+/// the outermost object. Members of nested values are passed over.
+#[derive(Default)]
+struct IdScan {
+    depth: usize,
+    in_string: bool,
+    escaped: bool,
+    member: Vec<u8>,
+    id: Option<Value>,
+}
+
+impl IdScan {
+    fn feed(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            if self.in_string {
+                if self.escaped {
+                    self.escaped = false;
+                } else if byte == b'\\' {
+                    self.escaped = true;
+                } else if byte == b'"' {
+                    self.in_string = false;
+                }
+                self.keep(byte);
+                continue;
+            }
+            match byte {
+                b'"' => {
+                    self.in_string = true;
+                    self.keep(byte);
+                }
+                b'{' | b'[' => self.depth += 1,
+                b'}' | b']' => {
+                    if self.depth == 1 {
+                        self.end_member();
+                    }
+                    self.depth = self.depth.saturating_sub(1);
+                }
+                b',' if self.depth == 1 => self.end_member(),
+                _ => self.keep(byte),
+            }
+        }
+    }
+
+    fn keep(&mut self, byte: u8) {
+        // One byte over the limit marks the member as too long to be an id.
+        if self.depth == 1 && self.member.len() <= MAX_ID_MEMBER_BYTES {
+            self.member.push(byte);
+        }
+    }
+
+    fn end_member(&mut self) {
+        if self.member.len() <= MAX_ID_MEMBER_BYTES {
+            let object = [b"{".as_slice(), &self.member, b"}"].concat();
+            if let Ok(value) = serde_json::from_slice::<Value>(&object)
+                && let Some(id) = value.get("id")
+                && (id.is_string() || id.is_number())
+            {
+                self.id = Some(id.clone());
+            }
+        }
+        self.member.clear();
+    }
+
+    fn finish(self) -> Value {
+        self.id.unwrap_or(Value::Null)
     }
 }
 
@@ -295,4 +384,36 @@ fn tool_query(params: &Value) -> Result<Query, String> {
         "tags" => Query::Tags { tag: text("tag")? },
         other => return Err(format!("unknown tool {other}")),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_id_of_an_oversized_message_is_found_wherever_it_is() {
+        for (message, id) in [
+            (
+                r#"{"jsonrpc":"2.0","id":7,"method":"x","params":{"id":1}}"#,
+                json!(7),
+            ),
+            (
+                r#"{"params":{"a":["}",{"id":1}],"b":"\\\",\"id\":2"},"id":"a,b"}"#,
+                json!("a,b"),
+            ),
+            (
+                r#"{"method":"notifications/x","params":{"id":1}}"#,
+                Value::Null,
+            ),
+            ("not json", Value::Null),
+        ] {
+            let mut scan = IdScan::default();
+            // Fed in pieces, as the input arrives.
+            message
+                .as_bytes()
+                .chunks(3)
+                .for_each(|chunk| scan.feed(chunk));
+            assert_eq!(scan.finish(), id, "{message}");
+        }
+    }
 }

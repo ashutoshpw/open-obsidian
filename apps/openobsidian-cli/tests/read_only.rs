@@ -276,7 +276,7 @@ fn mcp_rejects_bad_messages_and_keeps_serving() {
     let replies = vault.mcp(&[
         "not json".to_owned(),
         "[]".to_owned(),
-        "x".repeat(2 * 1024 * 1024),
+        "x".repeat(17 * 1024 * 1024),
         json!({"jsonrpc": "2.0", "id": "a", "method": "resources/list"}).to_string(),
         call(2, "write", json!({"path": "home.md"})),
         call(3, "read", json!({})),
@@ -299,6 +299,15 @@ fn mcp_rejects_bad_messages_and_keeps_serving() {
         ]
     );
     assert_eq!(replies[3]["id"], "a");
+
+    // An oversized request is answered under its own id, even when the id comes last.
+    let big = format!(
+        r#"{{"jsonrpc":"2.0","method":"ping","params":{{"x":"{}"}},"id":9}}"#,
+        "y".repeat(17 * 1024 * 1024)
+    );
+    let replies = vault.mcp(&[big]);
+    assert_eq!(replies[0]["id"], 9);
+    assert_eq!(replies[0]["error"]["code"], -32600);
 }
 
 #[test]
