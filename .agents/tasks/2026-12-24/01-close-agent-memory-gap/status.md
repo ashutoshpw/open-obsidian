@@ -1,0 +1,11 @@
+# Status
+
+- **State:** in-progress
+- **Updated:** 2026-12-24
+
+## Notes
+- `Obsidian vault round-trip acceptance` was already failing on the baseline `bbcf953` (egui accessibility and
+  watcher timeouts) and fails on `1d2e51f` because Obsidian rewrites `.obsidian/appearance.json` on reopen.
+  It does not exercise the milestone code, so it does not gate these milestones. It still needs its own fix.
+- M1 pushed at `1d2e51f`; Opus review passed.
+- M2 reviewed locally; minor findings carried into M3.
