@@ -545,6 +545,28 @@ pub(crate) fn is_closing_fence(line: &str, marker: char, minimum_length: usize) 
     length >= minimum_length && rest.trim().is_empty()
 }
 
+/// For a task list item, the byte offset in `line` of the character inside its checkbox, and
+/// that character. The box must be followed by a space or the end of the line, so a link such
+/// as `- [ ](url)` is not a task.
+pub(crate) fn task_box(line: &str) -> Option<(usize, char)> {
+    let item = line.trim_start();
+    let unnumbered = item.trim_start_matches(|c: char| c.is_ascii_digit());
+    let after_marker = if unnumbered.len() < item.len() {
+        unnumbered.strip_prefix(['.', ')'])
+    } else {
+        item.strip_prefix(['-', '*', '+'])
+    };
+    let boxed = after_marker?
+        .strip_prefix([' ', '\t'])?
+        .trim_start()
+        .strip_prefix('[')?;
+    let mut rest = boxed.chars();
+    let mark = rest.next()?;
+    let after = rest.as_str().strip_prefix(']')?;
+    (after.is_empty() || after.starts_with(char::is_whitespace))
+        .then(|| (line.len() - boxed.len(), mark))
+}
+
 pub(crate) fn atx_heading(line: &str) -> Option<(u8, &str)> {
     let trimmed = strip_block_indent(line)?;
     let level = trimmed.bytes().take_while(|byte| *byte == b'#').count();

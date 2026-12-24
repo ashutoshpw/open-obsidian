@@ -5,7 +5,7 @@
 //! so they are revision-checked and journalled, and refuse a file that changed in the meantime.
 
 use crate::VaultSession;
-use crate::index::{is_closing_fence, opening_fence};
+use crate::index::{is_closing_fence, opening_fence, task_box};
 use crate::reader::{MAX_READER_FILE_BYTES, VaultReader, VaultReaderError};
 use openobsidian_vault::{VaultError, VaultWriteRequest, sha256_hex};
 use serde_json::{Value, json};
@@ -580,19 +580,10 @@ fn complete_task(content: &str, line: usize) -> Result<String, ProposalError> {
         }
     }
     let target = lines.get_mut(index).ok_or_else(not_a_task)?;
-    let item = target.trim_start();
-    let digits = item.len() - item.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let after_marker = if digits > 0 {
-        item[digits..].strip_prefix(['.', ')'])
-    } else {
-        item.strip_prefix(['-', '*', '+'])
-    };
-    let boxed = after_marker
-        .filter(|rest| rest.starts_with([' ', '\t']))
-        .map(str::trim_start)
-        .filter(|rest| fence.is_none() && rest.starts_with("[ ]"))
+    let space = task_box(target)
+        .filter(|(_, mark)| fence.is_none() && *mark == ' ')
+        .map(|(space, _)| space)
         .ok_or_else(not_a_task)?;
-    let space = target.len() - boxed.len() + 1;
     target.replace_range(space..=space, "x");
     Ok(lines.concat())
 }

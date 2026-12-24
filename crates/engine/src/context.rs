@@ -2,7 +2,7 @@
 //!
 //! They are three notes in one vault folder, read through [`VaultReader`], so nothing is written.
 
-use crate::index::{is_closing_fence, opening_fence};
+use crate::index::{is_closing_fence, opening_fence, task_box};
 use crate::reader::{VaultReader, VaultReaderError};
 use crate::retrieval::unhidden_body;
 
@@ -193,18 +193,7 @@ fn without_completed_tasks(text: &str) -> String {
 }
 
 fn is_completed_task(line: &str) -> bool {
-    let line = line.trim_start();
-    let after_marker = line.strip_prefix(['-', '*', '+']).or_else(|| {
-        line.trim_start_matches(|c: char| c.is_ascii_digit())
-            .strip_prefix(['.', ')'])
-            .filter(|_| line.starts_with(|c: char| c.is_ascii_digit()))
-    });
-    after_marker
-        .filter(|rest| rest.starts_with([' ', '\t']))
-        .is_some_and(|rest| {
-            let rest = rest.trim_start();
-            rest.starts_with("[x]") || rest.starts_with("[X]")
-        })
+    task_box(line).is_some_and(|(_, mark)| matches!(mark, 'x' | 'X'))
 }
 
 #[cfg(test)]

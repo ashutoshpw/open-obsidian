@@ -344,3 +344,19 @@ fn a_queue_file_whose_kept_text_does_not_match_its_revision_is_damaged() {
     }
     assert_eq!(temp.queue().list().unwrap().unreadable.len(), 2);
 }
+
+#[test]
+fn a_box_without_a_space_after_it_is_not_a_task() {
+    for text in [
+        "- [ ](url)\n",
+        "- [ ][ref]\n",
+        "- [ ]done\n",
+        "-[ ] x\n",
+        "[ ] x\n",
+    ] {
+        assert!(complete_task(text, 1).is_err(), "{text:?}");
+    }
+    for (text, checked) in [("- [ ]", "- [x]"), ("  * [ ]\r\n", "  * [x]\r\n")] {
+        assert_eq!(complete_task(text, 1).unwrap(), checked);
+    }
+}
