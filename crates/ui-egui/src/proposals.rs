@@ -286,7 +286,7 @@ fn visible(text: &str) -> String {
         .map(|c| {
             let hidden = (c.is_control() && c != '\t')
                 || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}')
-                || matches!(c, '\u{2060}'..='\u{2069}' | '\u{feff}');
+                || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}');
             if hidden {
                 c.escape_unicode().to_string()
             } else {

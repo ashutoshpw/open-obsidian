@@ -114,4 +114,6 @@ fn a_file_changed_after_review_is_refused() {
 #[test]
 fn hidden_characters_are_spelled_out() {
     assert_eq!(visible("a\u{202e}b\rc\td"), "a\\u{202e}b\\u{d}c\td");
+    // The deprecated format characters after the isolates are invisible too.
+    assert_eq!(visible("\u{206a}\u{206f}"), "\\u{206a}\\u{206f}");
 }
