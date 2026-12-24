@@ -10960,6 +10960,42 @@ mod tests {
             }
         }
 
+        // FSEvents can deliver writes made shortly before the watch was registered, including
+        // the creation of the vault root. The app answers an event on the root by watching it
+        // again, which restarts the macOS stream and loses whatever is written meanwhile. Let
+        // those startup callbacks and their reconciliation finish before writing a sentinel.
+        fn wait_for_watcher_startup(
+            harness: &mut Harness<'_, OpenObsidianApp>,
+            wake_receiver: &Receiver<WatcherWakeObservation>,
+        ) {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let quiet_window = if cfg!(target_os = "macos") {
+                Duration::from_secs(1)
+            } else {
+                Duration::from_millis(100)
+            };
+            let mut quiet_since = Instant::now();
+            while quiet_since.elapsed() < quiet_window {
+                assert!(
+                    Instant::now() < deadline,
+                    "the watcher startup callbacks did not settle within ten seconds"
+                );
+                let woke = wake_receiver.try_iter().count() > 0;
+                harness.step();
+                let state = harness.state();
+                assert!(state.vault_refresh_error.is_none());
+                if woke
+                    || state.vault_refresh_receiver.is_some()
+                    || state.vault_snapshot_probe_receiver.is_some()
+                    || state.vault_rescan_pending
+                    || !current_watcher_batches(state).is_empty()
+                {
+                    quiet_since = Instant::now();
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+
         fn wait_for_sentinel_transition(
             harness: &mut Harness<'_, OpenObsidianApp>,
             wake_receiver: &Receiver<WatcherWakeObservation>,
@@ -11267,17 +11303,13 @@ mod tests {
             .next_vault_reconciliation
             .expect("the open vault has a periodic reconciliation deadline");
 
+        wait_for_watcher_startup(&mut harness, &wake_receiver);
         let readiness_started_at = Instant::now();
         let readiness = ReadinessWindow {
             registered_at: watcher_registered_at,
             started_at: readiness_started_at,
             deadline: readiness_started_at + Duration::from_secs(10),
         };
-        // Give the macOS backend a bounded startup window without moving or extending the
-        // existing ten-second readiness deadline. The real create/remove callbacks remain
-        // the only readiness evidence.
-        #[cfg(target_os = "macos")]
-        std::thread::sleep(Duration::from_secs(1));
         let mut readiness_batch_ids = Vec::new();
         let readiness_create_generation = harness.state().vault_refresh_generation + 1;
         watcher_phase.store(1, Ordering::Release);
