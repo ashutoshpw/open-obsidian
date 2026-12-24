@@ -1,6 +1,6 @@
 # Status
 
-- **State:** in-progress
+- **State:** done, with one pre-existing red workflow
 - **Updated:** 2026-12-24
 
 ## Notes
@@ -20,3 +20,7 @@
 - Follow-up review findings fixed locally (untrusted label on search hits, cleanup of decided
   proposals, frontmatter in task completion, new-path validation, diff format characters, agent
   docs), not pushed.
+- 2026-12-24: M1-M5 pushed. `c7b9e88` passed every workflow except the Obsidian round-trip described above.
+  The macOS watcher test `egui_reconciles_an_external_note_change_from_the_watcher_without_manual_refresh`
+  failed twice across five pushes and passed on re-run; it is flaky and unfixed.
+- M3 and M4 were pushed as one batch.

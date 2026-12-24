@@ -24,11 +24,11 @@ Run [milestone.workflow.js](milestone.workflow.js) once per milestone; push and 
 
 ## Steps
 - [x] M0 Merge `origin/main` into local `main` (trial merge was clean); commit this folder
-- [ ] M1 Read-only agent access: CLI + stdio MCP
-- [ ] M2 Retrieval that respects memory metadata, with a recall test set
-- [ ] M3 Session context and handoff
-- [ ] M4 Agent-proposed changes with in-app preview, apply, undo; receipts
-- [ ] M5 Vault health report and inbox capture
+- [x] M1 Read-only agent access: CLI + stdio MCP
+- [x] M2 Retrieval that respects memory metadata, with a recall test set
+- [x] M3 Session context and handoff
+- [x] M4 Agent-proposed changes with in-app preview, apply, undo; receipts
+- [x] M5 Vault health report and inbox capture
 
 ## Acceptance criteria
 Per milestone: [references/milestones.md](references/milestones.md). Every milestone also needs an Opus
