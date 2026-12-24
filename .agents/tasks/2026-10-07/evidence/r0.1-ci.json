@@ -1,0 +1,136 @@
+{
+  "recorded_at": "2026-10-07T18:29:42.546046+00:00",
+  "tested_sha": "74049947d4816049ce187b9f3d23e1e804c52b59",
+  "local_tests_run": false,
+  "runs": [
+    {
+      "name": "inventory",
+      "run_id": 37666896485,
+      "head_sha": "74049947d4816049ce187b9f3d23e1e804c52b59",
+      "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896485",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "inventory",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896485/job/112948320946"
+        }
+      ]
+    },
+    {
+      "name": "quality",
+      "run_id": 37666896526,
+      "head_sha": "74049947d4816049ce187b9f3d23e1e804c52b59",
+      "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896526",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "windows-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896526/job/112948324857"
+        },
+        {
+          "name": "ubuntu-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896526/job/112948325175"
+        },
+        {
+          "name": "macos-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896526/job/112948325244"
+        }
+      ]
+    },
+    {
+      "name": "desktop-build",
+      "run_id": 37666896581,
+      "head_sha": "74049947d4816049ce187b9f3d23e1e804c52b59",
+      "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896581",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "ubuntu-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896581/job/112948321295"
+        },
+        {
+          "name": "windows-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896581/job/112948321672"
+        },
+        {
+          "name": "macos-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896581/job/112948322018"
+        }
+      ]
+    },
+    {
+      "name": "plugin-renderer",
+      "run_id": 37666896500,
+      "head_sha": "74049947d4816049ce187b9f3d23e1e804c52b59",
+      "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896500",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "macos-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896500/job/112948321928"
+        },
+        {
+          "name": "windows-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896500/job/112948322487"
+        },
+        {
+          "name": "ubuntu-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896500/job/112948324064"
+        }
+      ]
+    },
+    {
+      "name": "loaded-plugins",
+      "run_id": 37666896720,
+      "head_sha": "74049947d4816049ce187b9f3d23e1e804c52b59",
+      "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896720",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "ubuntu-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896720/job/112948322744"
+        },
+        {
+          "name": "macos-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896720/job/112948322869"
+        },
+        {
+          "name": "windows-latest",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/37666896720/job/112948323041"
+        }
+      ]
+    }
+  ],
+  "limitation": "Inventory and Electron baseline validation; Rust implementation has not started. Requirement mapping remains provisional."
+}

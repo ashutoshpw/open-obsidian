@@ -1,0 +1,72 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*", "xtask"]
+default-members = ["crates/*", "apps/openobsidian", "apps/openobsidian-cli", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+# Photocraft-aligned foundation
+cap-std = "=4.0.3"
+cap-fs-ext = "=4.0.3"
+same-file = "=1.0.6"
+thiserror = "2"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+log = "0.4"
+rayon = "1"
+eframe = { version = "0.36", default-features = false, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11", "persistence"] }
+egui = "0.36"
+egui_extras = { version = "0.36", default-features = false, features = ["svg"] }
+# Photocraft-aligned accessibility-driven native UI interaction tests.
+egui_kittest = { version = "0.36", default-features = false }
+# Photocraft-aligned native file and folder dialogs.
+rfd = "0.17"
+# Photocraft-aligned system default-app opener.
+open = "5"
+# OpenObsidian-specific read-only Markdown dialect preflight (MIT).
+pulldown-cmark = { version = "=0.13.4", default-features = false }
+
+# OpenObsidian-specific: SHA-256 preserves the existing vault revision contract.
+sha2 = "0.10"
+# OpenObsidian-specific bounded inline raster previews; keep decoder formats explicit.
+image = { version = "=0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
+# OpenObsidian-specific filesystem change hints with verified disk reconciliation (CC0-1.0).
+notify = "=8.2.0"
+# OpenObsidian-specific R1.2 candidate for unchanged JavaScript/DOM plugins; not UI replacement.
+wry = "=0.57.0"
+winit = "0.30"
+# Photocraft-aligned bounded WASM extension host (MIT OR Apache-2.0); see goal.md Plugins row.
+wasmi = { version = "2.0.0", default-features = false, features = ["std", "validate", "stable", "portable-dispatch"] }
+# Test-only WAT-to-wasm conversion for inline extension fixtures.
+wat = "1"
+
+# Internal workspace crates
+openobsidian-doc = { path = "crates/doc" }
+openobsidian-vault = { path = "crates/vault" }
+openobsidian-engine = { path = "crates/engine" }
+openobsidian-platform = { path = "crates/platform" }
+openobsidian-plugins = { path = "crates/plugins" }
+openobsidian-ui-egui = { path = "crates/ui-egui" }
+openobsidian-testkit = { path = "crates/testkit" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

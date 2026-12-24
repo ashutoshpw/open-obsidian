@@ -1,0 +1,870 @@
+{
+  "schema_version": 1,
+  "plan_id": "R2.8.151-R3.19-R3.18-CI-REPAIR",
+  "milestone_id": "R3.19",
+  "name": "R3.19 consolidated repair of R3.18 exact-SHA CI failures",
+  "status": "terminal_failed / not achieved; exact-SHA CI and artifact reconciliation complete",
+  "created_at": "2026-10-16T22:05:38Z",
+  "candidate_base_sha": "15fc2c10f87ada3ba9fb191e76206ce45acac74d",
+  "integrated_source_head": "1c863ab73b6d74df9dd5aa3df11fba399018b46a",
+  "source_commits": [
+    "94ecf748b3d2ec961a31c59785ebd86f47ae7e64",
+    "02b3fab3407cb3652863509125d1afcbcdabf0cd",
+    "f058b560c3154972d6abf024c0db1e557e935a7c",
+    "1c863ab73b6d74df9dd5aa3df11fba399018b46a"
+  ],
+  "objective": "Repair the exact Rust test, formatting, and cross-platform watcher reconciliation failures from R3.18 in one reviewed milestone, preserving the complete R3.18 acceptance scope and all vault-safety and Canvas snapshot-lease contracts.",
+  "source_ci_evidence": ".agents/tasks/2026-10-07/evidence/r2.8.150-r3-18-r3-17-ci-repair-candidate.json",
+  "source_ci_summary": {
+    "implementation_sha": "15fc2c10f87ada3ba9fb191e76206ce45acac74d",
+    "workflow_counts": {
+      "total": 7,
+      "terminal": 7,
+      "passed": 5,
+      "failed": 2
+    },
+    "job_counts": {
+      "total": 20,
+      "terminal": 20,
+      "passed": 13,
+      "failed": 7
+    },
+    "all_jobs_terminal": true,
+    "all_artifacts_reconciled": true,
+    "origin_main_sha": "15fc2c10f87ada3ba9fb191e76206ce45acac74d",
+    "failed_workflows": {
+      "OpenObsidian Rust CI": {
+        "run_id": 38971746806,
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38971746806",
+        "job_ids": [
+          117211507802,
+          117211508069,
+          117211508123,
+          117211508179
+        ],
+        "findings": [
+          "macOS, Ubuntu, and Rust 1.95 fail both egui UI tests; Windows fails only the stale-source test. The retry test is not reported as a Windows failure; the separately invoked attachment-preview test is filtered from the Windows workspace command and runs in its own step. Ubuntu also fails cargo fmt --all -- --check on the reported Rust formatting hunks.",
+          "The unasserted get_by_label(\"Markdown source draft\") lookup at crates/ui-egui/src/lib.rs:10286 is ambiguous because the editor and read-only preview share that label.",
+          "The unstable-refresh test at crates/ui-egui/src/lib.rs:10906 assumes a snapshot-probe receiver remains live after a full UI frame. The CI log establishes only that the receiver was absent; a fast probe completion is a plausible explanation, not a proven cause."
+        ]
+      },
+      "Obsidian vault round-trip acceptance": {
+        "run_id": 38971746893,
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38971746893",
+        "job_ids": [
+          117211508553,
+          117211508867,
+          117211508955
+        ],
+        "finding": "All three platform reports time out after external creation of After refresh.md, before the first watcher reconciliation or later edit/rename scenarios. No post-create watcher hint, snapshot probe, refresh request, or consumed result is logged; watch_error is null."
+      }
+    },
+    "watcher_cause_assessment": "A likely cause is that the notify callback queues a channel hint but does not wake egui, whose idle repaint is scheduled at the 60-second reconciliation interval while the harness waits 30 seconds. This is a hypothesis: current artifacts cannot distinguish callback delivery from UI polling."
+  },
+  "scope": [
+    "Remove the unasserted ambiguous Markdown source draft accessibility lookup from the stale-source conflict test. Keep the explicit Markdown source editor role/name lookup, attempted-draft value assertion, conflict-history payload checks, invalidated revision, disabled Save, available Cancel action, retained snapshot lease, and unchanged external bytes. Do not change production labels or reduce conflict coverage.",
+    "Make the unstable-refresh retry test deterministic around the asynchronous snapshot-probe boundary. Do not require a worker receiver or batch to remain present after a complete UI frame. Preserve the watcher-during-refresh request ID through its snapshot probe; prove that an unchanged probe clears the unstable-refresh error without changing the old listing or revision; prove the failed timer batch does not cause an immediate full refresh and that a later scheduled timer performs the retry. Keep newer watcher/manual triggers actionable. Use a deterministic scheduling seam or gated probe if required; do not add timing sleeps or enlarge the fixture merely to slow the worker.",
+    "Make real filesystem watcher delivery wake the native egui event loop within 15 seconds, before the 60-second periodic reconciliation timer, using a narrow thread-safe wake callback or equivalent app-level bridge that keeps crates/vault independent of egui. Preserve the existing notification queue, request correlation, hint coalescing, snapshot-probe/full-refresh rules, and 60-second periodic reconciliation interval; do not use a shorter periodic interval as the fix.",
+    "Add CI-only diagnostics that distinguish notification callback enqueue/wake from UI polling/consumption. Allocate a stable watcher batch ID when the first callback enters an empty pending batch; callbacks coalesced before UI polling retain that batch ID and increment a coalesced-event count. After the UI polls the batch, link its ID and count to the existing vault-rescan request ID; carry that request ID unchanged through snapshot-probe schedule/result and full-refresh request/result. A callback after the batch has been polled gets a new ID and remains a separate later hint, including while a snapshot probe is in flight. Avoid logging vault paths or file contents. Keep watcher initialization status visible so missing delivery and missing polling can be separated from a genuine filesystem error.",
+    "Add focused coverage that exercises the production filesystem-notification enqueue and wake path and proves callback-to-UI-poll occurs within 15 seconds without waiting for the periodic timer, then verifies the linked request reaches the changed-snapshot probe and stable full refresh without manual input. Preserve unchanged-snapshot suppression, distinct same-Markdown-count content edits, path additions, duplicate-hint quiet-window behavior, later-hint separation, and root-watch repair without draining a real queued event.",
+    "Apply only the formatting changes reported by the R3.18 Ubuntu CI formatter in crates/ui-egui/src/lib.rs and crates/vault/src/watcher.rs. Do not run a local formatter; GitHub Actions remains the formatting oracle.",
+    "Carry the complete R3.18 test and acceptance scope forward unchanged. In particular, all Linux, macOS, and Windows vault round-trip scenarios must continue past external note creation through in-place content edit, rename, manual refresh, exact persisted bytes, first-open/reopen checks, and the strict correlation/quiet-window assertions. No failed early step may hide later acceptance scenarios."
+  ],
+  "acceptance_criteria": [
+    "Both affected UI tests run and pass on Linux, macOS, and Windows; the Rust 1.95 job also runs and passes them. The Windows workflow's separately invoked attachment-preview test remains filtered from its workspace command and passes in its dedicated step. The stale-source test still proves the editor displays the attempted draft and preserves external bytes/conflict history. The retry test preserves the watcher-during-refresh request ID through the probe, proves an unchanged probe clears the unstable error without changing the previous listing/revision, proves no immediate full refresh starts, keeps newer watcher/manual triggers actionable, and proves a later timer starts the retry without asserting transient receiver lifetime.",
+    "A real external filesystem event causes callback-to-egui polling within 15 seconds and before the 60-second periodic timer on every supported OS. Diagnostics link the stable coalesced watcher batch ID and event count to the existing request ID, then show that request ID through snapshot-probe schedule/result and full-refresh request/result. The periodic interval remains 60 seconds.",
+    "For Linux, macOS, and Windows, the focused test and strict round-trip harness exercise the production notify enqueue/wake path. External note creation is observed through one correlated watcher hint, changed snapshot probe, and stable full refresh before manual refresh. The complete existing round-trip suite then reaches and passes all later edit, rename, persistence, first-open/reopen, and strict quiet-window checks.",
+    "No existing migration coverage is removed, ignored, filtered, or weakened. The inventory workflow still verifies 221 reviewed rows as 196 inherited plus 25 new rows, 16 goal-level MIG rows, and the existing C06.2/C07.2–C07.9 checks. Rust CI continues to run the Canvas focused-field/deferred-refresh tests, snapshot-lease lifecycle cases, and exact target/sibling path and ID checks with their current strict outcomes.",
+    "Unchanged watcher hints yield an unchanged full revision and no full refresh; content-only edits with unchanged Markdown count and path additions produce changed revisions and correlated refreshes; later hints remain separately correlated; duplicate hints do not cause extra refreshes; periodic root-watch repair preserves genuine queued events.",
+    "GitHub Actions formatting passes. OpenObsidian Rust CI passes on Ubuntu, macOS, and Windows plus the declared Rust 1.95 job. Rust migration inventory, quality, plugin renderer matrix, loaded plugin workflows, desktop build, and all three vault round-trip jobs pass on the same submitted SHA.",
+    "Every artifact from every required workflow for the R3.19 SHA is enumerated and reconciled by exact run/SHA, API size/digest, and payload/report identity. Large native preview artifacts may remain metadata-only under the established policy; partial compatibility reports do not promote compatibility status.",
+    "No local tests, builds, formatter, linter, validator, benchmark, runtime probe, or application launch is used as acceptance evidence."
+  ],
+  "out_of_scope": [
+    "Changing requirement totals, IDs, mappings, provenance, or migration dispositions.",
+    "Changing public-facing accessibility labels or removing stale-source conflict guarantees to make a query pass.",
+    "Changing the periodic watcher interval, weakening watcher request correlation, suppressing distinct changes, or allowing manual/timer refresh to stand in for the required real watcher event.",
+    "Removing or relaxing any R3.18 Canvas target/sibling, exact-value, persistence, reopen, snapshot-lease, conflict-history, security, or quiet-window assertions.",
+    "Promoting compatibility from partial plugin reports, changing release/signing/publication scope, or claiming R3.18 achieved."
+  ],
+  "required_workflows": [
+    "OpenObsidian Rust CI",
+    "Rust migration inventory",
+    "Obsidian vault round-trip acceptance",
+    "OpenObsidian desktop build",
+    "OpenObsidian quality",
+    "OpenObsidian plugin renderer matrix",
+    "OpenObsidian loaded plugin workflows"
+  ],
+  "submission_gate": "Keep all R3.19 changes local until the complete scope is implemented and independently reviewed. Before one push, verify live origin/main is still candidate_base_sha and no required CI batch is active; if main moved, reconcile and repeat the review. Push the completed milestone to origin/main exactly once, then hold main at the submitted SHA until all required jobs are terminal and artifacts/reports are reconciled. R3.19 is achieved only if every required job passes on that exact SHA.",
+  "review_status": "approved",
+  "implementation_started": true,
+  "implementation_complete": true,
+  "local_executable_validation": false,
+  "local_check_deviation": "One agent accidentally ran git diff --check once in the watcher worktree. It was not used as acceptance evidence. No local tests, builds, formatters, linters, validators, benchmarks, runtime probes, or application launches were used.",
+  "pushed_once": true,
+  "milestone_achieved": false,
+  "next_action": "Prepare one consolidated R3.20 repair milestone for the stale goal fingerprint, the eight CI-reported rustfmt hunks, the Windows watcher batch-poll assertion, the macOS callback-to-repaint timeout, and the Linux/macOS/Windows request-correlated snapshot-probe timeouts. Define bounded acceptance criteria, investigate causes from the reconciled exact-SHA evidence, preserve the existing watcher and vault-safety contracts, and keep the repair local until complete and reviewed; R3.19 remains not achieved.",
+  "updated_at": "2026-10-16T22:52:46Z",
+  "reviewed_at": "2026-10-16T22:32:28Z",
+  "reviewed_by": [
+    "r318_ui_ci_review",
+    "r318_watcher_review",
+    "r319_integrated_plan_review",
+    "r319_ui_fix_impl",
+    "r319_watcher_fix_impl"
+  ],
+  "review_findings": [
+    "UI review confirmed removing only the unasserted ambiguous lookup preserves the stale-source conflict assertions; the async retry test must assert outcome and correlation rather than transient receiver lifetime.",
+    "Watcher review confirmed the wake-up cause is unproven and required callback/poll diagnostics, stable coalescing semantics, a 15-second bound before the unchanged 60-second timer, and a production-path test.",
+    "Integrated review required exact Windows test-filter reporting and explicit retention of inventory, Canvas deferral/snapshot-lease, and strict target/sibling coverage; all were added.",
+    "Independent implementation review confirmed the merged UI and watcher changes preserve the retry/stale-source assertions, real notify wake path, stable batch lineage, and exact 15-second/no-timer strict round-trip checks. Callback diagnostics may interleave with UI hint logs; strict audit waits for the complete same-ID callback count without relying on line order.",
+    "Duplicate snapshots of a watcher batch merge event_count and notify_error_callbacks by maximum so cumulative counters are not double-counted or lost."
+  ],
+  "implementation_status": "implementation_complete; exact-SHA CI terminal-failed; milestone not achieved",
+  "implementation_started_at": "2026-10-16T22:07:44Z",
+  "pre_push_gate": {
+    "checked_at": "2026-10-16T22:35:24Z",
+    "origin_main_sha": "15fc2c10f87ada3ba9fb191e76206ce45acac74d",
+    "candidate_head_sha": "01b8d5f0856ab7bd4ac2cdc2db8b344cdf0e60e6",
+    "previous_exact_sha_batch": {
+      "sha": "15fc2c10f87ada3ba9fb191e76206ce45acac74d",
+      "workflows": 7,
+      "workflows_terminal": 7,
+      "jobs": 20,
+      "jobs_terminal": 20,
+      "artifacts_reconciled": true
+    },
+    "active_runs_on_main": [],
+    "historical_queued_run": {
+      "run_id": 34748436643,
+      "workflow": "OpenObsidian loaded plugin workflows",
+      "sha": "d0ad51c0c5bc3480a6f4527b8cc3dbc57063ad79",
+      "created_at": "2026-09-13T08:45:13Z",
+      "status": "queued",
+      "jobs": 0,
+      "disposition": "stale run from the original baseline SHA, outside the fully reconciled R3.18 exact-SHA batch; left untouched and not treated as an active batch for the current main SHA"
+    },
+    "decision": "Submit the fully implemented and independently reviewed R3.19 milestone once; do not submit another milestone until its exact-SHA CI batch is terminal and reconciled."
+  },
+  "implementation_sha": "57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+  "submitted_sha": "57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+  "push_url": "https://github.com/ashutoshpw/open-obsidian/commit/57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+  "ci_acceptance": {
+    "status": "terminal_failed / not achieved",
+    "exact_sha": "57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+    "required_workflows": [
+      {
+        "workflow": "OpenObsidian Rust CI",
+        "run_id": 38976743053,
+        "status": "completed",
+        "conclusion": "failure",
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38976743053",
+        "jobs": [
+          {
+            "job_id": 117227889338,
+            "name": "rust (windows-latest)",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "job_id": 117227889489,
+            "name": "rust (macos-latest)",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "job_id": 117227889570,
+            "name": "rust (ubuntu-latest)",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "job_id": 117227889653,
+            "name": "minimum supported Rust (1.95)",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "workflow": "Rust migration inventory",
+        "run_id": 38976742999,
+        "status": "completed",
+        "conclusion": "failure",
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38976742999",
+        "jobs": [
+          {
+            "job_id": 117227888680,
+            "name": "inventory",
+            "status": "completed",
+            "conclusion": "failure"
+          }
+        ]
+      },
+      {
+        "workflow": "Obsidian vault round-trip acceptance",
+        "run_id": 38976743025,
+        "status": "completed",
+        "conclusion": "failure",
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38976743025",
+        "jobs": [
+          {
+            "job_id": 117227889392,
+            "name": "Obsidian 1.14.4 vault round-trip on macos-latest",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "job_id": 117227889408,
+            "name": "Obsidian 1.14.4 vault round-trip on windows-latest",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "job_id": 117227889461,
+            "name": "Obsidian 1.14.4 vault round-trip on ubuntu-24.04",
+            "status": "completed",
+            "conclusion": "failure"
+          }
+        ]
+      },
+      {
+        "workflow": "OpenObsidian desktop build",
+        "run_id": 38976743089,
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38976743089",
+        "jobs": [
+          {
+            "job_id": 117227889349,
+            "name": "ubuntu-latest",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "job_id": 117227889685,
+            "name": "macos-latest",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "job_id": 117227889706,
+            "name": "windows-latest",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "workflow": "OpenObsidian quality",
+        "run_id": 38976743201,
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38976743201",
+        "jobs": [
+          {
+            "job_id": 117227889818,
+            "name": "ubuntu-latest",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "job_id": 117227890088,
+            "name": "windows-latest",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "job_id": 117227890129,
+            "name": "macos-latest",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "workflow": "OpenObsidian plugin renderer matrix",
+        "run_id": 38976743088,
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38976743088",
+        "jobs": [
+          {
+            "job_id": 117227889267,
+            "name": "windows-latest",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "job_id": 117227889605,
+            "name": "ubuntu-latest",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "job_id": 117227889614,
+            "name": "macos-latest",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "workflow": "OpenObsidian loaded plugin workflows",
+        "run_id": 38976743151,
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/ashutoshpw/open-obsidian/actions/runs/38976743151",
+        "jobs": [
+          {
+            "job_id": 117227889945,
+            "name": "ubuntu-latest",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "job_id": 117227890161,
+            "name": "macos-latest",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "job_id": 117227890179,
+            "name": "windows-latest",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ],
+    "workflow_counts": {
+      "observed": 7,
+      "terminal": 7,
+      "passed": 4,
+      "failed": 3,
+      "cancelled": 0,
+      "queued": 0,
+      "in_progress": 0
+    },
+    "job_counts": {
+      "observed": 20,
+      "total": 20,
+      "terminal": 20,
+      "passed": 13,
+      "failed": 7,
+      "cancelled": 0,
+      "queued": 0,
+      "in_progress": 0
+    },
+    "all_terminal": true,
+    "all_jobs_terminal": true,
+    "all_artifacts_reconciled": true,
+    "reconciled_at": "2026-10-16T22:52:46Z",
+    "artifact_reconciliation": {
+      "artifact_count": 12,
+      "api_metadata_records": 12,
+      "downloaded_zip_count": 9,
+      "downloaded_zip_digest_verified_count": 9,
+      "preview_artifact_count": 3,
+      "preview_metadata_only_count": 3,
+      "complete": true,
+      "method": "Read GitHub Actions artifact API size/digest metadata for all 12 artifacts. Downloaded the nine loaded-plugin, renderer, and round-trip ZIPs and confirmed each byte size and SHA-256 matched its API metadata. Recorded the three large native desktop preview packages from API metadata only; they were not downloaded or byte-verified."
+    },
+    "artifacts": [
+      {
+        "workflow": "OpenObsidian loaded plugin workflows",
+        "run_id": 38976743151,
+        "job_id": 117227889945,
+        "artifact_id": 12078982900,
+        "name": "loaded-plugin-workflows-Linux-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "report_archive",
+        "api_size_bytes": 171463,
+        "api_digest": "sha256:93d24c342e2aaea444559a9f2002da809035d2e748c9038d4df20d325121c70e",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 171463,
+        "downloaded_sha256": "93d24c342e2aaea444559a9f2002da809035d2e748c9038d4df20d325121c70e",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      },
+      {
+        "workflow": "OpenObsidian loaded plugin workflows",
+        "run_id": 38976743151,
+        "job_id": 117227890161,
+        "artifact_id": 12079342436,
+        "name": "loaded-plugin-workflows-macOS-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "report_archive",
+        "api_size_bytes": 171472,
+        "api_digest": "sha256:3b480ddcb9df925060aa6469c68ed6ae927792a22e1c66a37dd706445b856ef4",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 171472,
+        "downloaded_sha256": "3b480ddcb9df925060aa6469c68ed6ae927792a22e1c66a37dd706445b856ef4",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      },
+      {
+        "workflow": "OpenObsidian loaded plugin workflows",
+        "run_id": 38976743151,
+        "job_id": 117227890179,
+        "artifact_id": 12079287603,
+        "name": "loaded-plugin-workflows-Windows-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "report_archive",
+        "api_size_bytes": 171464,
+        "api_digest": "sha256:98bdc50bd6109a28f184388fa25e5fa85624ddf3f74ba43f4432ff97cb5e3a38",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 171464,
+        "downloaded_sha256": "98bdc50bd6109a28f184388fa25e5fa85624ddf3f74ba43f4432ff97cb5e3a38",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      },
+      {
+        "workflow": "OpenObsidian plugin renderer matrix",
+        "run_id": 38976743088,
+        "job_id": 117227889605,
+        "artifact_id": 12078239236,
+        "name": "plugin-renderer-lifecycle-Linux-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "report_archive",
+        "api_size_bytes": 3100,
+        "api_digest": "sha256:d5b9d461ef5e6f3bdf9a9150551c77bb1e70d79cd26c5d68193a1eb77df7d123",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 3100,
+        "downloaded_sha256": "d5b9d461ef5e6f3bdf9a9150551c77bb1e70d79cd26c5d68193a1eb77df7d123",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      },
+      {
+        "workflow": "OpenObsidian plugin renderer matrix",
+        "run_id": 38976743088,
+        "job_id": 117227889614,
+        "artifact_id": 12078839492,
+        "name": "plugin-renderer-lifecycle-macOS-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "report_archive",
+        "api_size_bytes": 3100,
+        "api_digest": "sha256:34f1dff7893392b00c321a7ee09a1923f7fd5cefdcffc6a51ac23757f579bc96",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 3100,
+        "downloaded_sha256": "34f1dff7893392b00c321a7ee09a1923f7fd5cefdcffc6a51ac23757f579bc96",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      },
+      {
+        "workflow": "OpenObsidian plugin renderer matrix",
+        "run_id": 38976743088,
+        "job_id": 117227889267,
+        "artifact_id": 12079875020,
+        "name": "plugin-renderer-lifecycle-Windows-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "report_archive",
+        "api_size_bytes": 3104,
+        "api_digest": "sha256:2591a7408e857506ce42e36b39ba89e6c4e63e033686ee0d85a58a827bbd432c",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 3104,
+        "downloaded_sha256": "2591a7408e857506ce42e36b39ba89e6c4e63e033686ee0d85a58a827bbd432c",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      },
+      {
+        "workflow": "OpenObsidian desktop build",
+        "run_id": 38976743089,
+        "job_id": 117227889349,
+        "artifact_id": 12079585362,
+        "name": "openobsidian-Linux-preview-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "desktop_preview",
+        "api_size_bytes": 125946850,
+        "api_digest": "sha256:ad54fb23072136302b708440e1cc4671cbd7e0efbf17cf82dc4eb8b87c746cb9",
+        "downloaded_for_reconciliation": false,
+        "downloaded_size_bytes": null,
+        "downloaded_sha256": null,
+        "api_size_matches_download": null,
+        "api_digest_matches_download": null,
+        "disposition": "large desktop preview retained as API metadata only; not downloaded or byte-verified"
+      },
+      {
+        "workflow": "OpenObsidian desktop build",
+        "run_id": 38976743089,
+        "job_id": 117227889685,
+        "artifact_id": 12079022905,
+        "name": "openobsidian-macOS-preview-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "desktop_preview",
+        "api_size_bytes": 397395784,
+        "api_digest": "sha256:db9bbdd47b8730b9adeea97088653fed6da7fd697b3db5a7097d9d8be7efedd6",
+        "downloaded_for_reconciliation": false,
+        "downloaded_size_bytes": null,
+        "downloaded_sha256": null,
+        "api_size_matches_download": null,
+        "api_digest_matches_download": null,
+        "disposition": "large desktop preview retained as API metadata only; not downloaded or byte-verified"
+      },
+      {
+        "workflow": "OpenObsidian desktop build",
+        "run_id": 38976743089,
+        "job_id": 117227889706,
+        "artifact_id": 12079735289,
+        "name": "openobsidian-Windows-preview-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "desktop_preview",
+        "api_size_bytes": 163006126,
+        "api_digest": "sha256:f9f84c6c6a77ef4891359a6838688425bb4bd8eaf0a083aed33fef7b9a55645b",
+        "downloaded_for_reconciliation": false,
+        "downloaded_size_bytes": null,
+        "downloaded_sha256": null,
+        "api_size_matches_download": null,
+        "api_digest_matches_download": null,
+        "disposition": "large desktop preview retained as API metadata only; not downloaded or byte-verified"
+      },
+      {
+        "workflow": "Obsidian vault round-trip acceptance",
+        "run_id": 38976743025,
+        "job_id": 117227889461,
+        "artifact_id": 12079576455,
+        "name": "obsidian-vault-roundtrip-Linux-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "roundtrip_archive",
+        "api_size_bytes": 2596099,
+        "api_digest": "sha256:dd8cbd690cf28efdd8c5aabf6449b93853ffa35c3f21f2982c92f12a308ff7cf",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 2596099,
+        "downloaded_sha256": "dd8cbd690cf28efdd8c5aabf6449b93853ffa35c3f21f2982c92f12a308ff7cf",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      },
+      {
+        "workflow": "Obsidian vault round-trip acceptance",
+        "run_id": 38976743025,
+        "job_id": 117227889408,
+        "artifact_id": 12079192639,
+        "name": "obsidian-vault-roundtrip-Windows-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "roundtrip_archive",
+        "api_size_bytes": 2839210,
+        "api_digest": "sha256:63fee41f1d8dad11996419e433616ae4231ede7fb322f92226e1588607e0e054",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 2839210,
+        "downloaded_sha256": "63fee41f1d8dad11996419e433616ae4231ede7fb322f92226e1588607e0e054",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      },
+      {
+        "workflow": "Obsidian vault round-trip acceptance",
+        "run_id": 38976743025,
+        "job_id": 117227889392,
+        "artifact_id": 12078539946,
+        "name": "obsidian-vault-roundtrip-macOS-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "kind": "roundtrip_archive",
+        "api_size_bytes": 3584140,
+        "api_digest": "sha256:c80c93254ef1daded00262be18dfb39417d9a6a359bafa4bffd6e4f702b09cb6",
+        "downloaded_for_reconciliation": true,
+        "downloaded_size_bytes": 3584140,
+        "downloaded_sha256": "c80c93254ef1daded00262be18dfb39417d9a6a359bafa4bffd6e4f702b09cb6",
+        "api_size_matches_download": true,
+        "api_digest_matches_download": true,
+        "disposition": "downloaded ZIP; API size and SHA-256 matched"
+      }
+    ],
+    "roundtrip_reports": [
+      {
+        "source_sha": "57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "workflow_run_id": 38976743025,
+        "workflow_run_attempt": 1,
+        "job_id": 117227889461,
+        "runner_os": "Linux",
+        "runner_image": "ubuntu24",
+        "runner_image_version": "20261012.334.1",
+        "artifact_id": 12079576455,
+        "artifact_name": "obsidian-vault-roundtrip-Linux-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "report_path": "obsidian-vault-roundtrip-report.json",
+        "report_sha256": "7075fc7850f3fb876700b16f58a5e90db6edb57b665e1621506d32ca79eeda5c",
+        "report_milestone": "R2.8.76-C01.2-reference-app-external-note-rename-refresh",
+        "status": "failed",
+        "completed_at": "2026-10-16T22:42:21.655Z",
+        "observed_error": "Timed out waiting for the request-correlated unchanged vault snapshot probe 8497-1792190511641-unchanged-1; last value=null",
+        "observed_pre_timeout_watcher_chain": {
+          "app_log_path": "/tmp/openobsidian-r319-artifacts/roundtrip/obsidian-vault-roundtrip-Linux-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9/openobsidian.log",
+          "callback_enqueued": {
+            "lines": [97, 98],
+            "callback_kind": "filesystem_event",
+            "batch_id": "1",
+            "event_counts": [1, 2]
+          },
+          "ui_poll": {
+            "line": 99,
+            "batch_id": "1",
+            "event_count": 2,
+            "callback_to_poll_ms": 0,
+            "timer_due_before_poll": false,
+            "notify_error_callbacks": 0
+          },
+          "watcher_hint": {
+            "line": 100,
+            "request_id": "vault-rescan-2",
+            "hint": "Changed",
+            "watcher_event_batches": "1:2"
+          },
+          "snapshot_probe": {
+            "scheduled_line": 102,
+            "result_line": 104,
+            "request_id": "vault-rescan-2",
+            "outcome": "changed",
+            "baseline_revision_sha256": "aeab3a8e05aaa30c7aa1ae9435de290c385cd7e5a62ff07da02c68dd40b1e99b",
+            "revision_sha256": "3f4eb739a115264f7f9de81b0f06aa4af3a2622a808d2cf0588b0f8a120dab87",
+            "watcher_event_batches": "1:2"
+          },
+          "correlated_full_refresh": {
+            "request_line": 105,
+            "scheduled_line": 106,
+            "result_consumed_line": 112,
+            "request_id": "vault-rescan-2",
+            "source": "watcher_reconciliation",
+            "promoted_from_snapshot_probe": true,
+            "succeeded": true,
+            "snapshot_stable": true,
+            "entries": 3,
+            "expected_path_visible": true,
+            "watcher_event_batches": "1:2"
+          },
+          "separate_unchanged_probe_timeout_request_id": "8497-1792190511641-unchanged-1"
+        },
+        "reference_application_version": "1.14.4"
+      },
+      {
+        "source_sha": "57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "workflow_run_id": 38976743025,
+        "workflow_run_attempt": 1,
+        "job_id": 117227889408,
+        "runner_os": "Windows",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261007.264.1",
+        "artifact_id": 12079192639,
+        "artifact_name": "obsidian-vault-roundtrip-Windows-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "report_path": "obsidian-vault-roundtrip-report.json",
+        "report_sha256": "217b99451f685a09724d0cfcf9c5824d006809cdfc0f889713a340e62e25f822",
+        "report_milestone": "R2.8.76-C01.2-reference-app-external-note-rename-refresh",
+        "status": "failed",
+        "completed_at": "2026-10-16T22:41:01.251Z",
+        "observed_error": "Timed out waiting for the request-correlated unchanged vault snapshot probe 7300-1792190431216-unchanged-1; last value=null",
+        "observed_pre_timeout_watcher_chain": {
+          "app_log_path": "/tmp/openobsidian-r319-artifacts/roundtrip/obsidian-vault-roundtrip-Windows-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9/openobsidian.log",
+          "callback_enqueued": {
+            "lines": [59, 60, 61],
+            "callback_kind": "filesystem_event",
+            "batch_id": "1",
+            "event_counts": [1, 2, 3]
+          },
+          "ui_poll": {
+            "line": 62,
+            "batch_id": "1",
+            "event_count": 3,
+            "callback_to_poll_ms": 1,
+            "timer_due_before_poll": false,
+            "notify_error_callbacks": 0
+          },
+          "watcher_hint": {
+            "line": 63,
+            "request_id": "vault-rescan-2",
+            "hint": "RescanRequired",
+            "watcher_event_batches": "1:3"
+          },
+          "snapshot_probe": {
+            "scheduled_line": 65,
+            "result_line": 67,
+            "request_id": "vault-rescan-2",
+            "outcome": "changed",
+            "baseline_revision_sha256": "f31ccde23627df1f0d8f07ad6170abc94f0d8cf66006e372797b1f6f7558980b",
+            "revision_sha256": "0d6ec6acd7cfacf63cf83cf9f06d762735e69ba32b134e97d8f2e6d4eb325fe4",
+            "watcher_event_batches": "1:3"
+          },
+          "correlated_full_refresh": {
+            "request_line": 68,
+            "scheduled_line": 69,
+            "result_consumed_line": 75,
+            "request_id": "vault-rescan-2",
+            "source": "watcher_reconciliation",
+            "promoted_from_snapshot_probe": true,
+            "succeeded": true,
+            "snapshot_stable": true,
+            "entries": 3,
+            "expected_path_visible": true,
+            "watcher_event_batches": "1:3"
+          },
+          "separate_unchanged_probe_timeout_request_id": "7300-1792190431216-unchanged-1"
+        },
+        "reference_application_version": "1.14.4"
+      },
+      {
+        "source_sha": "57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "workflow_run_id": 38976743025,
+        "workflow_run_attempt": 1,
+        "job_id": 117227889392,
+        "runner_os": "macOS",
+        "runner_image": "macos26",
+        "runner_image_version": "20261013.0424.1",
+        "artifact_id": 12078539946,
+        "artifact_name": "obsidian-vault-roundtrip-macOS-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9",
+        "report_path": "obsidian-vault-roundtrip-report.json",
+        "report_sha256": "7a4d3c08330f2ec963a51d047cf690744681f52d2dfe8994ee9848b30f71646b",
+        "report_milestone": "R2.8.76-C01.2-reference-app-external-note-rename-refresh",
+        "status": "failed",
+        "completed_at": "2026-10-16T22:43:26.834Z",
+        "observed_error": "Timed out waiting for the request-correlated unchanged vault snapshot probe 3733-1792190576591-unchanged-1; last value=null",
+        "observed_pre_timeout_watcher_chain": {
+          "app_log_path": "/tmp/openobsidian-r319-artifacts/roundtrip/obsidian-vault-roundtrip-macOS-57a28b2d371be576d1d4aebb1ea77d1b47b17fb9/openobsidian.log",
+          "callback_enqueued": {
+            "lines": [70, 71, 72],
+            "callback_kind": "filesystem_event",
+            "batch_id": "1",
+            "event_counts": [1, 2, 3]
+          },
+          "ui_poll": {
+            "line": 73,
+            "batch_id": "1",
+            "event_count": 3,
+            "callback_to_poll_ms": 2,
+            "timer_due_before_poll": false,
+            "notify_error_callbacks": 0
+          },
+          "watcher_hint": {
+            "line": 74,
+            "request_id": "vault-rescan-2",
+            "hint": "Changed",
+            "watcher_event_batches": "1:3"
+          },
+          "snapshot_probe": {
+            "scheduled_line": 76,
+            "result_line": 78,
+            "request_id": "vault-rescan-2",
+            "outcome": "changed",
+            "baseline_revision_sha256": "cfaf59f6ed7355602a04587f7f267c9167cd77914cd9b79b6f94ea8a3567aa05",
+            "revision_sha256": "6bc499acd8160a0473fb1568e6473d835ab8950c2bc37b592cc3f31179dd6414",
+            "watcher_event_batches": "1:3"
+          },
+          "correlated_full_refresh": {
+            "request_line": 79,
+            "scheduled_line": 80,
+            "result_consumed_line": 87,
+            "request_id": "vault-rescan-2",
+            "source": "watcher_reconciliation",
+            "promoted_from_snapshot_probe": true,
+            "succeeded": true,
+            "snapshot_stable": true,
+            "entries": 3,
+            "expected_path_visible": true,
+            "watcher_event_batches": "1:3"
+          },
+          "separate_unchanged_probe_timeout_request_id": "3733-1792190576591-unchanged-1"
+        },
+        "reference_application_version": "1.14.4"
+      }
+    ],
+    "rustfmt_check": {
+      "run_id": 38976743053,
+      "job_id": 117227889570,
+      "job": "rust (ubuntu-latest)",
+      "step": "Check formatting",
+      "command": "cargo fmt --all -- --check",
+      "conclusion": "failure",
+      "hunks_observed_in_ci_log": 8,
+      "hunks": [
+        {
+          "path": "crates/engine/src/lib.rs",
+          "line": 20,
+          "change": "Compact the re-export import list."
+        },
+        {
+          "path": "crates/ui-egui/src/lib.rs",
+          "line": 13,
+          "change": "Compact the vault import list."
+        },
+        {
+          "path": "crates/ui-egui/src/lib.rs",
+          "line": 4634,
+          "change": "Collapse the request_id as_deref/unwrap_or chain to one line."
+        },
+        {
+          "path": "crates/ui-egui/src/lib.rs",
+          "line": 4800,
+          "change": "Compact watcher_event_batch.map_or_else in the watcher-hint diagnostic."
+        },
+        {
+          "path": "crates/ui-egui/src/lib.rs",
+          "line": 4840,
+          "change": "Wrap the rewatch_notification event_batch assignment across two lines."
+        },
+        {
+          "path": "crates/ui-egui/src/lib.rs",
+          "line": 4861,
+          "change": "Compact watcher_event_batch.map_or_else in the timer-due diagnostic."
+        },
+        {
+          "path": "crates/vault/src/watcher.rs",
+          "line": 2,
+          "change": "Move the Arc/Mutex import after the atomic and mpsc imports."
+        },
+        {
+          "path": "crates/vault/src/watcher.rs",
+          "line": 435,
+          "change": "Expand the matches! assertion into the CI-requested multiline form."
+        }
+      ]
+    },
+    "observed_findings": [
+      {
+        "run_id": 38976742999,
+        "job_id": 117227888680,
+        "workflow": "Rust migration inventory",
+        "status": "terminal_failure",
+        "observed_error": "Mapping review must record the current Rust migration goal SHA-256",
+        "recorded_goal_sha256": "eb70762b8507e93e8fb247d112230fe3d40d6fdc4d1d6408f24f20b01dc6feb3",
+        "current_goal_sha256": "daeec5aca486014b5ec437e160ff40fa0bc435cbf0490994da6c51d17178801f",
+        "evidence_source": "Actions inventory job log plus digest computed from the submitted SHA goal.md"
+      },
+      {
+        "run_id": 38976743053,
+        "job_id": 117227889570,
+        "workflow": "OpenObsidian Rust CI",
+        "status": "terminal_failure",
+        "observed_error": "Ubuntu cargo fmt --all -- --check failed with eight hunks listed in rustfmt_check.hunks; the workspace test step succeeded."
+      },
+      {
+        "run_id": 38976743053,
+        "job_id": 117227889338,
+        "workflow": "OpenObsidian Rust CI",
+        "status": "terminal_failure",
+        "test": "watcher::tests::notify_callback_wakes_the_caller_and_poll_returns_its_coalesced_batch",
+        "observed_error": "At crates/vault/src/watcher.rs:585, the assertion expected None but received Some(VaultWatchPoll { hint: RescanRequired, event_batch: Some(VaultWatchEventBatch { id: 2, event_count: 1, notify_error_callbacks: 0, ... }) })."
+      },
+      {
+        "run_id": 38976743053,
+        "job_id": 117227889489,
+        "workflow": "OpenObsidian Rust CI",
+        "status": "terminal_failure",
+        "test": "tests::egui_reconciles_an_external_note_change_from_the_watcher_without_manual_refresh",
+        "observed_error": "The assertion that a real filesystem notification invokes the repaint wake before the timer timed out (crates/ui-egui/src/lib.rs:10957)."
+      },
+      {
+        "run_id": 38976743025,
+        "workflow": "Obsidian vault round-trip acceptance",
+        "status": "terminal_failure_all_three_platforms",
+        "observed_error": "Linux, Windows, and macOS reports each timed out waiting for a request-correlated unchanged vault snapshot probe; exact request IDs and report payload hashes are recorded in roundtrip_reports. All three reports first record a successful real external-event callback-to-poll, changed snapshot probe, and correlated stable full refresh; per-platform app-log paths and line references are in roundtrip_reports[].observed_pre_timeout_watcher_chain."
+      }
+    ],
+    "roundtrip_source_diagnosis": {
+      "classification": "Source-inspection finding; separate from the observed app-log stages in roundtrip_reports.",
+      "finding": "The round-trip harness writes a request marker and waits for its request-correlated unchanged probe, but runOpenObsidian() does not pass OPENOBSIDIAN_CI_FORCE_VAULT_WATCHER_HINT_REQUEST_FILE into the main app process environment. The variable is assigned only for the later Canvas child. This omission explains why the generated unchanged-probe request ID is absent from the main app log; it does not contradict the already observed real external-event callback and changed-refresh chain.",
+      "references": [
+        ".agents/tasks/2026-10-07/audit-obsidian-vault-roundtrip.ts:2807-2855 (writes marker and waits for exact request ID)",
+        ".agents/tasks/2026-10-07/audit-obsidian-vault-roundtrip.ts:15413-15417 (invokes unchanged-probe helper in main round-trip flow)",
+        ".agents/tasks/2026-10-07/audit-obsidian-vault-roundtrip.ts:16635-16662 (runOpenObsidian() appEnv and main process launch; watcher-hint request-file variable omitted)",
+        ".agents/tasks/2026-10-07/audit-obsidian-vault-roundtrip.ts:23352-23356 (existing assignment is in the later Canvas child setup)",
+        "crates/ui-egui/src/lib.rs:4690-4703 and 4883-4896 (CI-only consumer reads the variable, calls request_rescan(), and carries its request ID into the watcher hint)"
+      ]
+    },
+    "source_hypotheses": [
+      "For the three round-trip reports, the extracted app logs establish that the real external-file callback was polled, its changed snapshot probe completed, and its correlated full refresh succeeded before the later unchanged-probe timeout. The source-level cause of the missing unchanged request is separately identified in roundtrip_source_diagnosis. The separate macOS Rust UI-test timeout still does not establish whether notify delivery, wake invocation, or egui polling failed; those remain R3.20 investigation hypotheses.",
+      "The Windows unit assertion proves a queued poll was returned where the test expected None, but does not establish whether this reflects duplicate production delivery or a platform-specific timing/order effect."
+    ]
+  }
+}

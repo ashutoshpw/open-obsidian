@@ -1,0 +1,208 @@
+{
+  "schema_version": 1,
+  "id": "fixture:c06-canvas",
+  "valid_cases": [
+    {
+      "id": "all-node-and-edge-fields-with-unknown-values",
+      "document": {
+        "nodes": [
+          {
+            "id": "text-1",
+            "type": "text",
+            "x": 10,
+            "y": 20,
+            "width": 320,
+            "height": 140,
+            "text": "Canvas text card",
+            "color": "1",
+            "style": {"font": "future-font", "align": "center"},
+            "unknownNode": {"keep": true, "nested": ["opaque", 7]}
+          },
+          {
+            "id": "file-1",
+            "type": "file",
+            "x": 370,
+            "y": 20,
+            "width": 240,
+            "height": 150,
+            "file": "Notes/Target.md",
+            "subpath": "#^block-id",
+            "label": "Target note",
+            "color": "2",
+            "unknownFileMetadata": {"keep": [true, null]}
+          },
+          {
+            "id": "link-1",
+            "type": "link",
+            "x": 650,
+            "y": 20,
+            "width": 240,
+            "height": 100,
+            "url": "https://example.com/reference",
+            "label": "External reference",
+            "color": "3"
+          },
+          {
+            "id": "group-1",
+            "type": "group",
+            "x": 10,
+            "y": 220,
+            "width": 620,
+            "height": 260,
+            "label": "Research group",
+            "children": ["text-1", "file-1"],
+            "background": "Assets/group-background.png",
+            "backgroundStyle": "cover",
+            "style": {"border": "dashed"}
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-1",
+            "fromNode": "text-1",
+            "fromSide": "right",
+            "fromEnd": "arrow",
+            "toNode": "file-1",
+            "toSide": "left",
+            "toEnd": "none",
+            "color": "4",
+            "label": "supports",
+            "unknownEdge": {"keep": true, "metadata": {"revision": 2}}
+          }
+        ],
+        "unknownRoot": {"keep": true, "items": ["opaque", {"future": false}]}
+      }
+    },
+    {
+      "id": "empty-document",
+      "document": {"nodes": [], "edges": []}
+    },
+    {
+      "id": "nodes-array-omitted",
+      "document": {"edges": []}
+    },
+    {
+      "id": "edges-array-omitted",
+      "document": {"nodes": []}
+    },
+    {
+      "id": "both-arrays-omitted",
+      "document": {}
+    }
+  ],
+  "projection_cases": [
+    {
+      "id": "unsupported-node-type",
+      "document": {
+        "nodes": [
+          {
+            "id": "future-1",
+            "type": "future-node",
+            "x": "not-a-number",
+            "y": 1.5,
+            "future": {"keep": true}
+          }
+        ],
+        "edges": []
+      },
+      "expected": {
+        "node_type": "future-node",
+        "node_type_state": "valid",
+        "content": "unsupported",
+        "x_state": "malformed",
+        "y_state": "malformed",
+        "future_field_preserved": true
+      }
+    },
+    {
+      "id": "unsupported-malformed-node-type",
+      "document": {
+        "nodes": [
+          {
+            "id": "malformed-type-1",
+            "type": 17
+          }
+        ],
+        "edges": []
+      },
+      "expected": {
+        "node_type_state": "malformed",
+        "node_type_raw": 17,
+        "content": "unsupported"
+      }
+    },
+    {
+      "id": "malformed-node-fields",
+      "document": {
+        "nodes": [
+          {"id": 7, "type": "text", "text": false},
+          {}
+        ],
+        "edges": []
+      },
+      "expected": {
+        "id_state": "malformed",
+        "id_raw": 7,
+        "content": "text",
+        "text_state": "malformed",
+        "text_raw": false,
+        "missing_id_state": "missing",
+        "missing_type_state": "missing",
+        "missing_content": "unsupported"
+      }
+    },
+    {
+      "id": "malformed-and-missing-color",
+      "document": {
+        "nodes": [
+          {"id": "color-malformed", "type": "text", "text": "malformed color", "color": false},
+          {"id": "color-missing", "type": "text", "text": "missing color"}
+        ],
+        "edges": []
+      },
+      "expected": {
+        "malformed_color_state": "malformed",
+        "malformed_color_raw": false,
+        "missing_color_state": "missing"
+      }
+    },
+    {
+      "id": "malformed-edge-fields",
+      "document": {
+        "nodes": [],
+        "edges": [
+          {"id": "edge-1", "fromNode": [], "toNode": "node-1"}
+        ]
+      },
+      "expected": {
+        "from_node_state": "malformed",
+        "from_node_raw": [],
+        "to_node_state": "valid",
+        "to_node": "node-1",
+        "from_side_state": "missing"
+      }
+    }
+  ],
+  "invalid_cases": [
+    {
+      "id": "malformed-json",
+      "source": "{\"nodes\":[,],\"edges\":[]}",
+      "error": "malformed_json"
+    },
+    {
+      "id": "root-is-not-an-object",
+      "source": "[]",
+      "error": "invalid_shape"
+    },
+    {
+      "id": "nodes-is-not-an-array",
+      "source": "{\"nodes\":{},\"edges\":[]}",
+      "error": "invalid_shape"
+    },
+    {
+      "id": "edges-is-not-an-array",
+      "source": "{\"nodes\":[],\"edges\":{}}",
+      "error": "invalid_shape"
+    }
+  ]
+}
