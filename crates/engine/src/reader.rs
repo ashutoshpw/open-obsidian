@@ -137,6 +137,29 @@ impl VaultReader {
         Ok(index)
     }
 
+    /// True when nothing is at a vault-relative path.
+    pub(crate) fn is_missing(&self, relative_path: &str) -> bool {
+        fs::symlink_metadata(self.root.path().join(relative_path))
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    }
+
+    /// Checks a folder that need not exist and returns it as a path prefix.
+    pub(crate) fn context_folder(&self, folder: &str) -> Result<String, VaultReaderError> {
+        let requested = PathBuf::from(folder.replace('\\', "/"));
+        let mut prefix = String::new();
+        for component in requested.components() {
+            match component {
+                Component::CurDir => {}
+                Component::Normal(name) if !is_hidden_from_clients(Path::new(name)) => {
+                    prefix.push_str(&name.to_string_lossy());
+                    prefix.push('/');
+                }
+                _ => return Err(VaultReaderError::Refused(folder.to_owned())),
+            }
+        }
+        Ok(prefix)
+    }
+
     fn checked_path(&self, relative_path: &str) -> Result<PathBuf, VaultReaderError> {
         let requested = PathBuf::from(relative_path.replace('\\', "/"));
         if is_hidden_from_clients(&requested) {

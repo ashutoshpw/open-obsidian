@@ -2,6 +2,7 @@
 
 mod bases;
 mod bookmarks;
+mod context;
 mod index;
 mod properties;
 mod reader;
@@ -14,6 +15,7 @@ pub use bases::{
     MAX_BASE_NOTE_COUNT, MAX_BASE_NOTE_SOURCE_BYTES, MAX_BASE_TOTAL_SOURCE_BYTES,
 };
 pub use bookmarks::*;
+pub use context::*;
 pub use index::*;
 pub use properties::*;
 pub use reader::*;

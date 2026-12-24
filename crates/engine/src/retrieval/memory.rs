@@ -43,6 +43,25 @@ pub(super) fn visible_notes<'a>(
     (visible, warnings)
 }
 
+/// The note body without its frontmatter, or `None` when its metadata hides the note.
+pub(crate) fn unhidden_body(source: &ReaderNote) -> Option<&str> {
+    let note = parse(source);
+    if note.retired || note.private {
+        return None;
+    }
+    let content = source
+        .content
+        .strip_prefix('\u{feff}')
+        .unwrap_or(&source.content);
+    Some(match note.body_line.checked_sub(1) {
+        Some(skip) => content
+            .match_indices('\n')
+            .nth(skip)
+            .map_or("", |(end, _)| &content[end + 1..]),
+        None => content,
+    })
+}
+
 /// True when `path` is one of the excluded files or lies in one of the excluded folders.
 pub(crate) fn is_excluded(path: &str, exclude: &[String]) -> bool {
     let path = path.to_lowercase();
