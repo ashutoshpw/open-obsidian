@@ -1,6 +1,7 @@
 //! Native eframe application shell. Product workflows are migrated in later phases.
 
 mod markdown_math;
+mod proposals;
 pub mod workspace;
 
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
@@ -649,6 +650,7 @@ struct OpenObsidianApp {
     uninstall_cleanup: UninstallCleanupSelection,
     workspace_view: bool,
     workspace_host: workspace::WorkspaceHost,
+    proposal_review: proposals::ProposalReview,
 }
 
 impl eframe::App for OpenObsidianApp {
@@ -674,6 +676,7 @@ impl OpenObsidianApp {
             ui.heading("OpenObsidian");
             ui.selectable_value(&mut self.workspace_view, false, "Inspector");
             ui.selectable_value(&mut self.workspace_view, true, "Workspace");
+            self.proposal_review.toggle(ui);
         });
         ui.label("Native Rust migration is in progress.");
         if self.workspace_view {
@@ -684,6 +687,7 @@ impl OpenObsidianApp {
                 .auto_shrink([false, false])
                 .show(ui, |ui| self.show_ui_content(ui));
         }
+        self.proposal_review.show(ui.ctx(), self.session.as_deref());
         self.poll_vault_change_hints(ui);
     }
 
