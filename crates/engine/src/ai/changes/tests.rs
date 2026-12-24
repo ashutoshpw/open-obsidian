@@ -378,7 +378,8 @@ fn creating_outside_the_vault_is_refused_alike_whether_the_file_exists() {
     let absolute = temp.0.join("outside.md").to_string_lossy().into_owned();
     let message = |path: &str| {
         let error = temp.edit(&[(path, None, "x\n")]).unwrap_err();
-        error.to_string().replace(path, "PATH")
+        // The message spells the path with forward slashes, also on Windows.
+        error.to_string().replace(&path.replace('\\', "/"), "PATH")
     };
     let missing = message("../missing.md");
     assert_eq!(message("../outside.md"), missing);
