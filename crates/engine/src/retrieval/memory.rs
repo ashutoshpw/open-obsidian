@@ -98,6 +98,17 @@ pub(crate) fn is_excluded(path: &str, exclude: &[String]) -> bool {
     })
 }
 
+/// True for a block opened by `---` that is not recognised as frontmatter (spaces after the
+/// opener, or never closed) and still has a `visibility` line. Hiding it is the safe reading.
+fn has_malformed_visibility(content: &str) -> bool {
+    let mut lines = content.trim_start_matches('\u{feff}').lines();
+    lines.next().is_some_and(|line| line.trim_end() == "---")
+        && lines.any(|line| {
+            line.split_once(':')
+                .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("visibility"))
+        })
+}
+
 fn parse(source: &ReaderNote) -> Note<'_> {
     let mut note = Note {
         source,
@@ -113,6 +124,7 @@ fn parse(source: &ReaderNote) -> Note<'_> {
         return note;
     };
     let Some(bounds) = markdown.frontmatter_bounds() else {
+        note.private = has_malformed_visibility(&source.content);
         return note;
     };
     let before_body = markdown

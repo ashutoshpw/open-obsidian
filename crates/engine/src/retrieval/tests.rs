@@ -116,6 +116,16 @@ fn private_notes_are_left_out_however_the_value_is_written() {
 }
 
 #[test]
+fn a_visibility_line_in_a_block_that_is_not_frontmatter_hides_the_note() {
+    let notes = [
+        note("rule.md", "---\nrollout\n"),
+        note("space.md", "--- \nvisibility: private\n---\nrollout\n"),
+        note("open.md", "---\nvisibility: private\nrollout\n"),
+    ];
+    assert_eq!(found(&notes, &options()), ["rule.md"]);
+}
+
+#[test]
 fn superseded_notes_are_left_out() {
     let notes = [
         note("old/Plan.md", "rollout\n"),
