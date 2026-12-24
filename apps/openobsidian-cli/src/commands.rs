@@ -53,7 +53,7 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
                     })
                 })
                 .collect();
-            json!({"hits": hits, "skipped": search.skipped})
+            json!({"hits": hits, "skipped": search.skipped, "warnings": search.warnings})
         }
         Query::Backlinks { path } => {
             let path = reader.resolve(path)?;
@@ -114,22 +114,24 @@ fn passage_text(hit: &Value) -> String {
     output
 }
 
-/// Lines telling a plain-text user which notes the result does not fully cover.
+/// Lines telling a plain-text user what the result does not fully cover or could not resolve.
 pub fn warnings(result: &Value) -> Vec<String> {
     [
         ("skipped", "not indexed"),
         ("truncated_notes", "only partly indexed"),
     ]
     .into_iter()
-    .flat_map(|(key, meaning)| {
-        result[key]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(move |path| format!("{meaning}: {path}"))
-    })
+    .flat_map(|(key, meaning)| strings(&result[key]).map(move |path| format!("{meaning}: {path}")))
+    .chain(strings(&result["warnings"]).map(str::to_owned))
     .collect()
+}
+
+fn strings(value: &Value) -> impl Iterator<Item = &str> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
 }
 
 /// Renders a result of [`run`] as plain lines. `read` output is the file content, byte for byte.

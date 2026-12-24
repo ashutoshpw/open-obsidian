@@ -2,8 +2,8 @@
 
 use super::SearchOptions;
 use crate::reader::ReaderNote;
-use openobsidian_doc::{MarkdownSource, YamlValue};
-use std::collections::HashSet;
+use openobsidian_doc::{MarkdownPropertySource, MarkdownSource, YamlValue};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// A note with the frontmatter facts retrieval uses.
 pub(super) struct Note<'a> {
@@ -18,27 +18,29 @@ pub(super) struct Note<'a> {
     supersedes: Vec<String>,
 }
 
-/// Returns the notes a search may return.
+/// Returns the notes a search may return, and a warning for every `supersedes` cycle.
 pub(super) fn visible_notes<'a>(
     sources: &'a [ReaderNote],
     options: &SearchOptions,
-) -> Vec<Note<'a>> {
+) -> (Vec<Note<'a>>, Vec<String>) {
     let notes: Vec<Note<'a>> = sources.iter().map(parse).collect();
     // Every note counts here: a replacement that is itself hidden still replaces.
-    let superseded = superseded_paths(&notes);
+    let supersedes = Supersedes::resolve(&notes);
     let project = options.project.as_deref().map(str::to_lowercase);
-    notes
+    let visible: Vec<Note<'a>> = notes
         .into_iter()
         .filter(|note| {
             !note.retired
                 && !note.private
-                && !superseded.contains(&note.source.path)
+                && !supersedes.hidden.contains(&note.source.path)
                 && !is_excluded(&note.source.path, &options.exclude)
                 && project
                     .as_ref()
                     .is_none_or(|wanted| note.projects.is_empty() || note.projects.contains(wanted))
         })
-        .collect()
+        .collect();
+    let warnings = supersedes.warnings(&visible);
+    (visible, warnings)
 }
 
 /// True when `path` is one of the excluded files or lies in one of the excluded folders.
@@ -76,15 +78,24 @@ fn parse(source: &ReaderNote) -> Note<'_> {
         .unwrap_or_default();
     note.body_line = before_body.iter().filter(|byte| **byte == b'\n').count() + 1;
 
-    // The source spans still show the value when the YAML projection cannot, so a private
-    // marker in an unsupported form hides the note rather than exposing it.
-    note.private = markdown.frontmatter_properties().iter().any(|property| {
-        property.key.eq_ignore_ascii_case("visibility")
-            && source
-                .content
-                .get(property.value_span.start..property.value_span.end)
-                .is_some_and(|value| value.to_lowercase().contains("private"))
-    });
+    let front = source
+        .content
+        .get(bounds.content.start..bounds.content.end)
+        .unwrap_or_default();
+    // The parser does not look inside a frontmatter written as one flow mapping.
+    let flow = front
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+        .is_some_and(|line| line.starts_with('{'));
+    let lowercase = front.to_lowercase();
+    note.private = flow && (lowercase.contains("visibility") || lowercase.contains("status"));
+    // The source spans still show a value the YAML projection cannot, so a marker in an
+    // unsupported form hides the note rather than exposing it.
+    note.private |= markdown
+        .frontmatter_properties()
+        .iter()
+        .any(|property| hides_by_source(&source.content, bounds.content.end, property));
     for entry in markdown.parse_frontmatter_yaml().entries {
         let mut values = Vec::new();
         strings(&entry.value, &mut values);
@@ -93,7 +104,9 @@ fn parse(source: &ReaderNote) -> Note<'_> {
                 .iter()
                 .any(|value| wanted.contains(&value.trim().to_lowercase().as_str()))
         };
-        match entry.key.to_lowercase().as_str() {
+        let key = entry.key.to_lowercase();
+        note.private |= restricts(&key) && !is_readable(&entry.value);
+        match key.as_str() {
             "status" => note.retired |= has(&["retired", "archived"]),
             "visibility" => note.private |= has(&["private"]),
             "project" => note
@@ -107,6 +120,44 @@ fn parse(source: &ReaderNote) -> Note<'_> {
     note
 }
 
+/// Keys whose value can hide a note.
+fn restricts(key: &str) -> bool {
+    key.eq_ignore_ascii_case("visibility") || key.eq_ignore_ascii_case("status")
+}
+
+/// True when the source text of a property is enough to hide the note: it mentions `private`,
+/// or the value goes on over indented lines that change what it means.
+fn hides_by_source(content: &str, front_end: usize, property: &MarkdownPropertySource) -> bool {
+    if !restricts(&property.key) {
+        return false;
+    }
+    let Some(value) = content.get(property.value_span.start..property.value_span.end) else {
+        return true;
+    };
+    let continued = !value.is_empty()
+        && content
+            .get(property.value_span.end..front_end)
+            .unwrap_or_default()
+            .lines()
+            .skip(1)
+            .find(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+            .is_some_and(|line| line.starts_with([' ', '\t']));
+    continued
+        || (property.key.eq_ignore_ascii_case("visibility")
+            && value.to_lowercase().contains("private"))
+}
+
+/// True for a plain or quoted scalar, or a list of them. Block scalars, aliases, anchors, tags,
+/// mappings, open quotes and unknown escapes are not: what they say cannot be known.
+fn is_readable(value: &YamlValue) -> bool {
+    match value {
+        YamlValue::Null | YamlValue::Boolean(_) | YamlValue::Number(_) => true,
+        YamlValue::String(text) => !text.starts_with(['"', '\'']) && !text.contains('\\'),
+        YamlValue::Sequence(items) => items.iter().all(is_readable),
+        YamlValue::Mapping(_) | YamlValue::Unsupported(_) => false,
+    }
+}
+
 /// Collects the text of a value, flattening lists (`[[Note]]` unquoted is a nested list).
 fn strings(value: &YamlValue, output: &mut Vec<String>) {
     match value {
@@ -118,45 +169,197 @@ fn strings(value: &YamlValue, output: &mut Vec<String>) {
     }
 }
 
-/// Resolves every `supersedes` value to the notes it names. A value is a path or a note name,
-/// optionally written as a link. A name shared by several notes only counts for the one in the
-/// same folder.
-fn superseded_paths(notes: &[Note<'_>]) -> HashSet<String> {
-    let mut superseded = HashSet::new();
-    for note in notes {
-        let own = note.source.path.as_str();
-        let folder = own.rsplit_once('/').map_or("", |(folder, _)| folder);
-        for value in &note.supersedes {
-            let target = value.trim().trim_start_matches('[').trim_end_matches(']');
-            let target = target.split(['|', '#']).next().unwrap_or_default().trim();
-            if target.is_empty() {
-                continue;
+/// Which notes `supersedes` properties replace.
+struct Supersedes {
+    hidden: HashSet<String>,
+    /// Notes that replace each other, directly or through others. None of them hides another.
+    cycles: Vec<Vec<String>>,
+}
+
+impl Supersedes {
+    fn resolve(notes: &[Note<'_>]) -> Self {
+        let paths: Vec<(&str, String)> = notes
+            .iter()
+            .map(|note| {
+                let path = note.source.path.as_str();
+                (path, path.to_lowercase())
+            })
+            .collect();
+        let mut edges: HashMap<&str, Vec<&str>> = HashMap::new();
+        for note in notes {
+            let own = note.source.path.as_str();
+            for value in &note.supersedes {
+                if let Some(path) = find_target(&paths, own, value)
+                    && path != own
+                {
+                    edges.entry(own).or_default().push(path);
+                }
             }
-            let with_extension = if target.to_lowercase().ends_with(".md") {
-                target.to_owned()
-            } else {
-                format!("{target}.md")
-            };
-            let sibling = if folder.is_empty() {
-                with_extension.clone()
-            } else {
-                format!("{folder}/{with_extension}")
-            };
-            let paths = || notes.iter().map(|other| other.source.path.as_str());
-            let found = paths()
-                .find(|path| *path == with_extension)
-                .or_else(|| paths().find(|path| *path == sibling))
-                .or_else(|| {
-                    let suffix = format!("/{with_extension}");
-                    let mut named = paths().filter(|path| path.ends_with(&suffix));
-                    named.next().filter(|_| named.next().is_none())
-                });
-            if let Some(path) = found
-                && path != own
-            {
-                superseded.insert(path.to_owned());
+        }
+
+        let mut hidden = HashSet::new();
+        let mut cycles: Vec<Vec<String>> = Vec::new();
+        for note in notes {
+            let own = note.source.path.as_str();
+            for target in edges.get(own).into_iter().flatten() {
+                let back = reachable(&edges, target);
+                if !back.contains(own) {
+                    hidden.insert((*target).to_owned());
+                    continue;
+                }
+                if cycles.iter().any(|cycle| cycle.iter().any(|p| p == own)) {
+                    continue;
+                }
+                let mut members: Vec<String> = back
+                    .into_iter()
+                    .filter(|path| reachable(&edges, path).contains(own))
+                    .map(str::to_owned)
+                    .collect();
+                members.sort();
+                cycles.push(members);
+            }
+        }
+        cycles.sort();
+        Self { hidden, cycles }
+    }
+
+    /// Names only notes the search may return, so a warning discloses nothing hidden.
+    fn warnings(&self, visible: &[Note<'_>]) -> Vec<String> {
+        let visible: HashSet<&str> = visible.iter().map(|n| n.source.path.as_str()).collect();
+        self.cycles
+            .iter()
+            .filter_map(|cycle| {
+                let named: Vec<&str> = cycle
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|path| visible.contains(path))
+                    .collect();
+                (!named.is_empty()).then(|| {
+                    format!(
+                        "supersedes cycle, so these notes do not hide each other: {}",
+                        named.join(", ")
+                    )
+                })
+            })
+            .collect()
+    }
+}
+
+/// Every note reached from `start` by following `supersedes`, including `start`.
+fn reachable<'a>(edges: &HashMap<&'a str, Vec<&'a str>>, start: &'a str) -> HashSet<&'a str> {
+    let mut seen = HashSet::from([start]);
+    let mut queue = VecDeque::from([start]);
+    while let Some(path) = queue.pop_front() {
+        for next in edges.get(path).into_iter().flatten() {
+            if seen.insert(next) {
+                queue.push_back(next);
             }
         }
     }
-    superseded
+    seen
+}
+
+/// The note a `supersedes` value names. A value is a path or a note name, optionally written as
+/// a wiki or Markdown link, and is compared without regard to case. A name shared by several
+/// notes only counts for the one in the same folder.
+fn find_target<'a>(paths: &[(&'a str, String)], own: &str, value: &str) -> Option<&'a str> {
+    let target = link_target(value)?;
+    let folder = own.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let relative = target.starts_with("./") || target.starts_with("../");
+    let sibling = join(folder, &target)?;
+    let from_root = join("", target.trim_start_matches("./"));
+
+    // The spelling that matches exactly wins over one that only differs in case.
+    let named = |wanted: &str| {
+        let lowercase = wanted.to_lowercase();
+        let mut close = paths.iter().filter(|(_, path)| *path == lowercase);
+        paths
+            .iter()
+            .find(|(path, _)| *path == wanted)
+            .or_else(|| close.next().filter(|_| close.next().is_none()))
+            .map(|(path, _)| *path)
+    };
+    if relative {
+        return named(&sibling).or_else(|| named(&from_root?));
+    }
+    let from_root = from_root?;
+    named(&from_root).or_else(|| named(&sibling)).or_else(|| {
+        let suffix = format!("/{}", from_root.to_lowercase());
+        let mut ending = paths.iter().filter(|(_, path)| path.ends_with(&suffix));
+        ending
+            .next()
+            .filter(|_| ending.next().is_none())
+            .map(|(path, _)| *path)
+    })
+}
+
+/// The path text of a `supersedes` value, with its `.md` extension.
+fn link_target(value: &str) -> Option<String> {
+    let value = value.trim();
+    let markdown = value
+        .strip_suffix(')')
+        .filter(|_| value.starts_with('['))
+        .and_then(|link| link.split_once("]("));
+    let target = match markdown {
+        Some((_, destination)) => {
+            let destination = destination.trim();
+            let destination = match destination.strip_prefix('<') {
+                Some(angled) => angled.split('>').next().unwrap_or_default(),
+                None => destination.split([' ', '\t']).next().unwrap_or_default(),
+            };
+            percent_decode(destination.split('#').next().unwrap_or_default())
+        }
+        None => {
+            let link = value.trim_start_matches('[').trim_end_matches(']');
+            link.split(['|', '#']).next().unwrap_or_default().to_owned()
+        }
+    };
+    let target = target.trim().replace('\\', "/");
+    if target.is_empty() {
+        return None;
+    }
+    Some(if target.to_lowercase().ends_with(".md") {
+        target
+    } else {
+        format!("{target}.md")
+    })
+}
+
+/// Decodes `%XX` escapes; text that is not UTF-8 afterwards is kept as written.
+fn percent_decode(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        let escaped = tail
+            .get(..2)
+            .filter(|hex| first == b'%' && hex.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &tail[2..];
+            }
+            None => {
+                bytes.push(first);
+                rest = tail;
+            }
+        }
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| text.to_owned())
+}
+
+/// Joins a relative path to a folder, resolving `.` and `..`; `None` when it leaves the vault.
+fn join(folder: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            other => parts.push(other),
+        }
+    }
+    Some(parts.join("/"))
 }

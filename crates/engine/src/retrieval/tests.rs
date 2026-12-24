@@ -17,6 +17,7 @@ fn options() -> SearchOptions {
 
 fn found(notes: &[ReaderNote], options: &SearchOptions) -> Vec<String> {
     let mut paths: Vec<String> = search_passages(notes, "rollout", options)
+        .passages
         .into_iter()
         .map(|passage| passage.path)
         .collect();
@@ -30,7 +31,7 @@ fn passages_follow_headings_and_cite_lines() {
         "plan.md",
         "---\ntitle: T\n---\nintro rollout\n\n# Release\n\n## Steps\nrollout the build\n\n```\n# rollout not a heading\n```\n\n## Other\nnothing\n",
     )];
-    let passages = search_passages(&notes, "rollout", &options());
+    let passages = search_passages(&notes, "rollout", &options()).passages;
     let mut cited: Vec<_> = passages
         .iter()
         .map(|p| (p.heading.as_deref(), p.line_start, p.line_end))
@@ -39,7 +40,7 @@ fn passages_follow_headings_and_cite_lines() {
     assert_eq!(cited, [(None, 4, 4), (Some("Steps"), 8, 13)]);
     assert!(passages.iter().all(|p| p.revision_sha256 == "rev-plan.md"));
     // The bare parent heading still leads to its subsections.
-    let under_release = search_passages(&notes, "release", &options());
+    let under_release = search_passages(&notes, "release", &options()).passages;
     assert_eq!(under_release.len(), 2);
 }
 
@@ -49,7 +50,7 @@ fn line_numbers_hold_with_a_byte_order_mark_and_windows_line_ends() {
         "a.md",
         "\u{feff}---\r\nvisibility: public\r\n---\r\n# H\r\nrollout\r\n",
     )];
-    let passages = search_passages(&notes, "rollout", &options());
+    let passages = search_passages(&notes, "rollout", &options()).passages;
     assert_eq!(passages[0].text, "# H\nrollout");
     assert_eq!((passages[0].line_start, passages[0].line_end), (4, 5));
 }
@@ -63,6 +64,7 @@ fn rarer_words_and_titles_rank_higher_and_stop_words_do_not_match() {
     ];
     let paths = |query| -> Vec<String> {
         search_passages(&notes, query, &options())
+            .passages
             .into_iter()
             .map(|passage| passage.path)
             .collect()
@@ -85,7 +87,7 @@ fn unicode_words_and_unspaced_scripts_match() {
         ("योजना", "hi.md"),
         ("会議", "ja.md"),
     ] {
-        let passages = search_passages(&notes, query, &options());
+        let passages = search_passages(&notes, query, &options()).passages;
         assert_eq!(passages.len(), 1, "{query}");
         assert_eq!(passages[0].path, path);
     }
@@ -185,14 +187,14 @@ fn a_budget_is_never_exceeded() {
         note("b.md", "# B\nrollout again\n"),
         note("rollout.md", ""),
     ];
-    let full = search_passages(&notes, "rollout", &options());
+    let full = search_passages(&notes, "rollout", &options()).passages;
     let total: usize = full.iter().map(|p| p.text.chars().count()).sum();
     for budget in 0..=total + 1 {
         let limited = SearchOptions {
             budget: Some(budget),
             ..options()
         };
-        let passages = search_passages(&notes, "rollout", &limited);
+        let passages = search_passages(&notes, "rollout", &limited).passages;
         let used: usize = passages.iter().map(|p| p.text.chars().count()).sum();
         assert!(used <= budget, "{budget}: {used}");
         for passage in &passages {
@@ -205,4 +207,101 @@ fn a_budget_is_never_exceeded() {
             assert_eq!(passages, full);
         }
     }
+}
+
+#[test]
+fn unreadable_status_or_visibility_values_hide_the_note() {
+    let front = [
+        "visibility: |\n  private",
+        "visibility: >-\n  public",
+        "visibility: *level",
+        "visibility: &level public",
+        "visibility: !secret x",
+        "visibility: {level: x}",
+        "visibility:\n  level: x",
+        "visibility:\n  pri\n  vate",
+        "visibility: [!t x]",
+        "visibility: \"\n  private\"",
+        "visibility: \"pri\\x76ate\"",
+        "visibility: public\n  and more",
+        "{visibility: private}",
+        "status: |\n  retired",
+        "status: *old",
+        "status: !t retired",
+        "status: &s retired",
+        "status: {is: retired}",
+        "status: [retired",
+    ];
+    let mut notes: Vec<ReaderNote> = front
+        .iter()
+        .enumerate()
+        .map(|(n, front)| {
+            note(
+                &format!("{n:02}.md"),
+                &format!("---\n{front}\n---\nrollout\n"),
+            )
+        })
+        .collect();
+    notes.push(note(
+        "open.md",
+        "---\nvisibility: \"public\"\nstatus: [active, draft] # ok\ntags:\n  - a\n---\nrollout\n",
+    ));
+    assert_eq!(found(&notes, &options()), ["open.md"]);
+}
+
+#[test]
+fn supersedes_accepts_any_case_dot_paths_and_markdown_links() {
+    let notes = [
+        note("Old/Plan.md", "rollout\n"),
+        note("Old/My Spec.md", "rollout\n"),
+        note("work/Near.md", "rollout\n"),
+        note("work/Up.md", "rollout\n"),
+        note("Root.md", "rollout\n"),
+        note("Angle Note.md", "rollout\n"),
+        note(
+            "work/sub/new.md",
+            "---\nsupersedes:\n  - old/PLAN\n  - \"[the spec](../../Old/My%20Spec.md#part)\"\n  - ../Near.md\n  - '[up](../Up.md \"title\")'\n  - ./root\n  - \"[a](<Angle Note.md>)\"\n---\nrollout\n",
+        ),
+    ];
+    assert_eq!(found(&notes, &options()), ["work/sub/new.md"]);
+    let unquoted = [
+        note("old.md", "rollout\n"),
+        note("new.md", "---\nsupersedes: [Old](./OLD.md)\n---\nrollout\n"),
+    ];
+    assert_eq!(found(&unquoted, &options()), ["new.md"]);
+}
+
+#[test]
+fn a_supersedes_cycle_hides_none_of_its_notes_and_warns() {
+    let notes = [
+        note("a.md", "---\nsupersedes: b\n---\nrollout\n"),
+        note("b.md", "---\nsupersedes: [c, old]\n---\nrollout\n"),
+        note("c.md", "---\nsupersedes: a\n---\nrollout\n"),
+        note("old.md", "rollout\n"),
+    ];
+    assert_eq!(found(&notes, &options()), ["a.md", "b.md", "c.md"]);
+    let warnings = search_passages(&notes, "rollout", &options()).warnings;
+    assert_eq!(
+        warnings,
+        ["supersedes cycle, so these notes do not hide each other: a.md, b.md, c.md"]
+    );
+    // Excluded members are not named.
+    let filtered = SearchOptions {
+        exclude: vec!["a.md".to_owned()],
+        ..options()
+    };
+    let warnings = search_passages(&notes, "rollout", &filtered).warnings;
+    assert!(warnings[0].ends_with(": b.md, c.md"), "{warnings:?}");
+}
+
+#[test]
+fn a_heading_line_counts_against_the_budget() {
+    let notes = [note("a.md", "# Heading\nrollout\n")];
+    let limited = SearchOptions {
+        budget: Some(9),
+        ..options()
+    };
+    let passages = search_passages(&notes, "rollout", &limited).passages;
+    assert_eq!(passages[0].text, "# Heading");
+    assert!(passages[0].clipped);
 }

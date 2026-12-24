@@ -44,6 +44,8 @@ pub struct VaultSearch {
     pub passages: Vec<Passage>,
     /// Notes and folders (with a trailing `/`) that were not searched, sorted.
     pub skipped: Vec<String>,
+    /// Problems with the vault's metadata, such as a `supersedes` cycle.
+    pub warnings: Vec<String>,
 }
 
 /// A vault opened for reading only.
@@ -103,8 +105,10 @@ impl VaultReader {
         // Do not name what the caller asked to leave out.
         skipped.retain(|path| !is_excluded(path.trim_end_matches('/'), &options.exclude));
         skipped.sort();
+        let ranked = search_passages(&notes, query, options);
         Ok(VaultSearch {
-            passages: search_passages(&notes, query, options),
+            passages: ranked.passages,
+            warnings: ranked.warnings,
             skipped,
         })
     }

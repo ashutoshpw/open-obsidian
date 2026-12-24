@@ -17,6 +17,8 @@ pub struct SearchOptions {
     /// Largest number of passages returned.
     pub limit: usize,
     /// Largest total number of characters of passage text returned; `None` is unlimited.
+    /// The heading line that opens a passage is part of its text and counts; citations and
+    /// [`Passage::heading`] do not.
     pub budget: Option<usize>,
     /// Leave out notes whose `project` property names only other projects.
     pub project: Option<String>,
@@ -43,18 +45,31 @@ pub struct Passage {
     pub clipped: bool,
 }
 
-/// Returns the best passages of `notes` for `query`, highest score first.
+/// Passages found, and what the caller should know about the vault's metadata.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ranked {
+    /// Highest score first.
+    pub passages: Vec<Passage>,
+    pub warnings: Vec<String>,
+}
+
+/// Returns the best passages of `notes` for `query`.
 ///
 /// Notes with `status: retired` or `status: archived`, notes with `visibility: private` and
-/// notes named by another note's `supersedes` property are never returned.
-pub fn search_passages(notes: &[ReaderNote], query: &str, options: &SearchOptions) -> Vec<Passage> {
-    let visible = memory::visible_notes(notes, options);
+/// notes named by another note's `supersedes` property are never returned. A `status` or
+/// `visibility` value that cannot be read hides its note too. Notes that supersede each other
+/// in a cycle stay, with a warning.
+pub fn search_passages(notes: &[ReaderNote], query: &str, options: &SearchOptions) -> Ranked {
+    let (visible, warnings) = memory::visible_notes(notes, options);
     let documents = visible.iter().flat_map(|note| passages::split(note));
     let mut ranked = rank::rank(documents.collect(), query);
     ranked.truncate(options.limit);
-    match options.budget {
-        Some(budget) => clip(ranked, budget),
-        None => ranked,
+    Ranked {
+        passages: match options.budget {
+            Some(budget) => clip(ranked, budget),
+            None => ranked,
+        },
+        warnings,
     }
 }
 

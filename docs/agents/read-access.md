@@ -28,8 +28,9 @@ output the citation is on its own line and the passage is indented by two spaces
 
 - `--limit` is the most passages returned (default 20).
 - `--budget` is the most characters of passage text returned (default 8000). The passage that
-  would exceed it is cut and marked `clipped`, and lower-ranked ones are dropped. Citations and
-  JSON syntax are not counted.
+  would exceed it is cut and marked `clipped`, and lower-ranked ones are dropped. The heading
+  line that opens a passage is part of its text and counts. Citations, the separate `heading`
+  field and JSON syntax are not counted.
 - `--project <name>` leaves out notes whose `project` property names only other projects. Notes
   without a `project` stay.
 - `--exclude <path>` leaves out a file, or a folder and everything in it. Repeat it for more.
@@ -40,8 +41,12 @@ Search never returns:
 
 - notes with `status: retired` or `status: archived`;
 - notes with `visibility: private`;
-- notes named by another note's `supersedes` property (a path, a note name or a `[[link]]`, one
-  or a list).
+- notes named by another note's `supersedes` property (a path, a note name, a `[[link]]` or a
+  `[Markdown](link.md)`, one or a list, compared without regard to case).
+
+A `status` or `visibility` value that cannot be read (a block scalar, alias, anchor, tag,
+mapping or unfinished quote) also hides its note. Notes that supersede each other in a cycle do
+not hide each other; the result names them in `warnings`.
 
 ## MCP
 
