@@ -1,0 +1,287 @@
+//! Read-only vault access for command-line and agent clients.
+//!
+//! [`VaultReader`] opens the vault without an app-data directory, so it cannot write, journal or
+//! run write recovery. Application and repository metadata folders are never listed or read.
+
+use crate::index::{VaultIndex, slash_path};
+use openobsidian_vault::{VaultBoundedRead, VaultError, VaultRoot};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+/// Largest note or file, in bytes, that read-only clients load.
+pub const MAX_READER_FILE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Failure of a read-only vault request.
+#[derive(Debug, thiserror::Error)]
+pub enum VaultReaderError {
+    /// The path is inside `.obsidian`, `.git` or `.trash`.
+    #[error("path is not readable by clients: {0}")]
+    Refused(String),
+    #[error("file exceeds the {MAX_READER_FILE_BYTES} byte read limit: {0}")]
+    TooLarge(String),
+    #[error("file is not valid UTF-8 text: {0}")]
+    NotText(String),
+    #[error(transparent)]
+    Vault(#[from] VaultError),
+    #[error("could not list the vault: {0}")]
+    List(#[from] std::io::Error),
+}
+
+/// One text file read from the vault.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReaderNote {
+    /// Slash-separated vault-relative path.
+    pub path: String,
+    /// SHA-256 of the returned bytes.
+    pub revision_sha256: String,
+    pub content: String,
+}
+
+/// A vault opened for reading only.
+#[derive(Clone, Debug)]
+pub struct VaultReader {
+    root: VaultRoot,
+}
+
+impl VaultReader {
+    /// Opens an existing vault. Nothing is created or modified.
+    pub fn open(root: impl AsRef<Path>) -> Result<Self, VaultError> {
+        Ok(Self {
+            root: VaultRoot::open(root)?,
+        })
+    }
+
+    /// Reads one UTF-8 file, refusing hidden folders, symlinks and paths outside the vault.
+    pub fn read(&self, relative_path: &str) -> Result<ReaderNote, VaultReaderError> {
+        let path = self.checked_path(relative_path)?;
+        let read = self
+            .root
+            .read_preview_with_limit(&path, MAX_READER_FILE_BYTES)?;
+        let Some(revision_sha256) = read.revision_sha256 else {
+            return Err(VaultReaderError::TooLarge(slash_path(&path)));
+        };
+        let content = String::from_utf8(read.source.into_bytes())
+            .map_err(|_| VaultReaderError::NotText(slash_path(&path)))?;
+        Ok(ReaderNote {
+            path: slash_path(&path),
+            revision_sha256,
+            content,
+        })
+    }
+
+    /// Validates an existing file path and returns it in the form used by [`VaultIndex`].
+    pub fn resolve(&self, relative_path: &str) -> Result<String, VaultReaderError> {
+        self.checked_path(relative_path)
+            .map(|path| slash_path(&path))
+    }
+
+    /// Indexes the readable files of the vault. Symlinks are not followed.
+    ///
+    /// Notes that are too large, unreadable or not UTF-8 are listed in [`VaultIndex::skipped`].
+    pub fn index(&self) -> Result<VaultIndex, VaultReaderError> {
+        let mut files = Vec::new();
+        list_files(self.root.path(), Path::new(""), &mut files)?;
+        let mut notes = Vec::new();
+        let mut unread = Vec::new();
+        for path in &files {
+            let is_note = Path::new(path)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
+            if !is_note {
+                continue;
+            }
+            match self
+                .root
+                .read_regular_file_bounded(path, MAX_READER_FILE_BYTES as u64)
+            {
+                Ok(VaultBoundedRead::Read { bytes, .. }) => notes.push((path.clone(), bytes)),
+                Ok(VaultBoundedRead::TooLarge { .. }) | Err(_) => unread.push(path.clone()),
+            }
+        }
+        let mut index = VaultIndex::build(files, notes);
+        index.skipped.extend(unread);
+        index.skipped.sort();
+        Ok(index)
+    }
+
+    fn checked_path(&self, relative_path: &str) -> Result<PathBuf, VaultReaderError> {
+        let requested = PathBuf::from(relative_path.replace('\\', "/"));
+        if is_hidden_from_clients(&requested) {
+            return Err(VaultReaderError::Refused(relative_path.to_owned()));
+        }
+        // Check the canonical form too: a filesystem alias (letter case, Windows short name)
+        // can reach a hidden folder under another spelling.
+        let canonical = self.root.resolve_regular_file_path(&requested)?;
+        let relative = canonical
+            .strip_prefix(self.root.path())
+            .map_err(|_| VaultError::OutsideRoot(requested.clone()))?;
+        if is_hidden_from_clients(relative) {
+            return Err(VaultReaderError::Refused(relative_path.to_owned()));
+        }
+        Ok(relative.to_path_buf())
+    }
+}
+
+/// True when any component names `.git`, `.trash` or an `.obsidian` / `.obsidian-*` folder.
+fn is_hidden_from_clients(path: &Path) -> bool {
+    path.components().any(|component| {
+        let Component::Normal(name) = component else {
+            return false;
+        };
+        // Windows ignores trailing dots and spaces, and common filesystems ignore case.
+        let name = name
+            .to_string_lossy()
+            .trim_end_matches(['.', ' '])
+            .to_ascii_lowercase();
+        matches!(name.as_str(), ".git" | ".trash" | ".obsidian") || name.starts_with(".obsidian-")
+    })
+}
+
+fn list_files(root: &Path, directory: &Path, output: &mut Vec<String>) -> std::io::Result<()> {
+    for entry in fs::read_dir(root.join(directory))? {
+        let entry = entry?;
+        let relative = directory.join(entry.file_name());
+        // Names that are not UTF-8 cannot be addressed by a client.
+        if relative.to_str().is_none() || is_hidden_from_clients(&relative) {
+            continue;
+        }
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            list_files(root, &relative, output)?;
+        } else if file_type.is_file() {
+            output.push(slash_path(&relative));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct TempTree(PathBuf);
+
+    impl TempTree {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "openobsidian-reader-{}-{}",
+                std::process::id(),
+                NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed),
+            ));
+            fs::create_dir_all(path.join("vault")).unwrap();
+            Self(path)
+        }
+
+        fn write(&self, relative: &str, bytes: &[u8]) {
+            let path = self.0.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+
+        fn reader(&self) -> VaultReader {
+            VaultReader::open(self.0.join("vault")).unwrap()
+        }
+    }
+
+    impl Drop for TempTree {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn reads_a_note_with_its_revision() {
+        let temp = TempTree::new();
+        temp.write("vault/dir/a.md", b"abc");
+        let note = temp.reader().read("dir\\a.md").unwrap();
+        assert_eq!(note.path, "dir/a.md");
+        assert_eq!(note.content, "abc");
+        assert_eq!(
+            note.revision_sha256,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn hidden_folders_are_refused_and_not_indexed() {
+        let temp = TempTree::new();
+        let hidden = [
+            ".obsidian/app.json",
+            ".obsidian-mobile/n.md",
+            ".git/config",
+            ".trash/old.md",
+            "sub/.Trash/old.md",
+            "sub/.git/n.md",
+        ];
+        for path in hidden {
+            temp.write(&format!("vault/{path}"), b"#secret [[a]]");
+        }
+        temp.write("vault/a.md", b"visible");
+        let reader = temp.reader();
+        for path in hidden.iter().chain(&[".GIT/config", ".git./config"]) {
+            assert!(
+                matches!(reader.read(path), Err(VaultReaderError::Refused(_))),
+                "{path}"
+            );
+            assert!(reader.resolve(path).is_err(), "{path}");
+        }
+        let index = reader.index().unwrap();
+        assert_eq!(index.files(), ["a.md"]);
+        assert!(index.tag_counts().is_empty());
+        assert!(index.backlinks("a.md").is_empty());
+    }
+
+    #[test]
+    fn paths_outside_the_vault_are_refused() {
+        let temp = TempTree::new();
+        temp.write("outside.md", b"secret");
+        temp.write("vault/a.md", b"visible");
+        let reader = temp.reader();
+        let absolute = temp.0.join("outside.md");
+        for path in [
+            "../outside.md",
+            "a.md/../../outside.md",
+            absolute.to_str().unwrap(),
+            "",
+        ] {
+            assert!(reader.read(path).is_err(), "{path}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_neither_read_nor_indexed() {
+        use std::os::unix::fs::symlink;
+
+        let temp = TempTree::new();
+        temp.write("outside/secret.md", b"secret");
+        temp.write("vault/.git/secret.md", b"secret");
+        temp.write("vault/a.md", b"visible");
+        symlink(temp.0.join("outside"), temp.0.join("vault/linked")).unwrap();
+        symlink(temp.0.join("vault/.git"), temp.0.join("vault/alias")).unwrap();
+        let reader = temp.reader();
+        assert!(reader.read("linked/secret.md").is_err());
+        assert!(reader.read("alias/secret.md").is_err());
+        assert_eq!(reader.index().unwrap().files(), ["a.md"]);
+    }
+
+    #[test]
+    fn large_and_binary_files_are_reported() {
+        let temp = TempTree::new();
+        temp.write("vault/big.md", &vec![b'a'; MAX_READER_FILE_BYTES + 1]);
+        temp.write("vault/bad.md", &[0xff, 0xfe]);
+        let reader = temp.reader();
+        assert!(matches!(
+            reader.read("big.md"),
+            Err(VaultReaderError::TooLarge(_))
+        ));
+        assert!(matches!(
+            reader.read("bad.md"),
+            Err(VaultReaderError::NotText(_))
+        ));
+        assert_eq!(reader.index().unwrap().skipped, ["bad.md", "big.md"]);
+    }
+}

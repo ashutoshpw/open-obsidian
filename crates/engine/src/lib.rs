@@ -4,6 +4,7 @@ mod bases;
 mod bookmarks;
 mod index;
 mod properties;
+mod reader;
 
 pub use bases::{
     BaseCollectionIssue, BaseFileEvaluation, BaseFileEvaluationError, BaseFileListing,
@@ -14,6 +15,7 @@ pub use bases::{
 pub use bookmarks::*;
 pub use index::*;
 pub use properties::*;
+pub use reader::*;
 
 use openobsidian_doc::encode_canvas;
 pub use openobsidian_doc::{
