@@ -1,17 +1,24 @@
 //! The read-only vault queries shared by the subcommands and the MCP tools.
 
-use openobsidian_engine::{LinkKind, SearchOptions, VaultReader, VaultReaderError};
+use openobsidian_engine::{
+    CONTEXT_NOTICE, ContextOptions, LinkKind, SearchOptions, VaultReader, VaultReaderError,
+};
 use serde_json::{Value, json};
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 20;
 /// Characters of passage text a search returns unless told otherwise.
 pub const DEFAULT_SEARCH_BUDGET: usize = 8000;
+/// Characters of note text a context returns unless told otherwise.
+pub const DEFAULT_CONTEXT_BUDGET: usize = 8000;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Query {
     Search {
         query: String,
         options: SearchOptions,
+    },
+    Context {
+        options: ContextOptions,
     },
     Read {
         path: String,
@@ -27,6 +34,23 @@ pub enum Query {
 /// Runs one query against a freshly read vault and returns its JSON form.
 pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderError> {
     Ok(match query {
+        Query::Context { options } => {
+            let context = reader.context(options)?;
+            let sections: Vec<Value> = context
+                .sections
+                .into_iter()
+                .map(|section| {
+                    json!({
+                        "name": section.name,
+                        "path": section.path,
+                        "revision": section.revision_sha256,
+                        "clipped": section.clipped,
+                        "text": section.text,
+                    })
+                })
+                .collect();
+            json!({"notice": CONTEXT_NOTICE, "sections": sections, "warnings": context.warnings})
+        }
         Query::Read { path } => {
             let note = reader.read(path)?;
             json!({
@@ -105,11 +129,36 @@ fn passage_text(hit: &Value) -> String {
         hit["line_start"],
         hit["line_end"],
     );
+    push_indented(&mut output, hit["text"].as_str().unwrap_or_default());
+    output
+}
+
+/// Note text is indented so it cannot pose as a label of the output around it.
+fn push_indented(output: &mut String, text: &str) {
     // A lone carriage return would return the cursor to the unindented column.
-    for line in hit["text"].as_str().unwrap_or_default().split(['\n', '\r']) {
+    for line in text.split(['\n', '\r']) {
         output.push_str("  ");
         output.push_str(line);
         output.push('\n');
+    }
+}
+
+/// A labelled block for one section of the context.
+fn section_text(section: &Value) -> String {
+    let path = section["path"].as_str().unwrap_or_default();
+    let mut output = format!(
+        "\n## {} ({path})\n",
+        section["name"].as_str().unwrap_or_default()
+    );
+    let text = section["text"].as_str().unwrap_or_default();
+    let clipped = section["clipped"] == true;
+    if !text.is_empty() {
+        push_indented(&mut output, text);
+    } else if !clipped {
+        output.push_str("(empty)\n");
+    }
+    if clipped {
+        output.push_str(&format!("[clipped: read {path} for the rest]\n"));
     }
     output
 }
@@ -142,6 +191,10 @@ pub fn text(query: &Query, result: &Value) -> String {
     };
     let rows = |key: &str| result[key].as_array().cloned().unwrap_or_default();
     match query {
+        Query::Context { .. } => {
+            let sections: String = rows("sections").iter().map(section_text).collect();
+            format!("{CONTEXT_NOTICE}\n{sections}")
+        }
         Query::Read { .. } => field(result, "content"),
         Query::Search { .. } => rows("hits").iter().map(passage_text).collect(),
         Query::Backlinks { .. } => rows("backlinks")

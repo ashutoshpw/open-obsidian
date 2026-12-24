@@ -2,8 +2,10 @@
 //!
 //! It offers the read-only queries of [`crate::commands`] and opens no network socket.
 
-use crate::commands::{self, DEFAULT_SEARCH_BUDGET, DEFAULT_SEARCH_LIMIT, Query};
-use openobsidian_engine::{SearchOptions, VaultReader};
+use crate::commands::{
+    self, DEFAULT_CONTEXT_BUDGET, DEFAULT_SEARCH_BUDGET, DEFAULT_SEARCH_LIMIT, Query,
+};
+use openobsidian_engine::{ContextOptions, DEFAULT_CONTEXT_FOLDER, SearchOptions, VaultReader};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
 
@@ -134,6 +136,22 @@ fn tools() -> Value {
             &["query"],
         ),
         tool(
+            "context",
+            "Rules, open threads and last handoff, to resume from earlier sessions",
+            json!({
+                "folder": {
+                    "type": "string",
+                    "description": "Vault folder of the companion notes, default agent",
+                },
+                "budget": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Most characters of note text, default 8000",
+                },
+            }),
+            &[],
+        ),
+        tool(
             "read",
             "Read one file and its revision",
             path.clone(),
@@ -196,6 +214,12 @@ fn tool_query(params: &Value) -> Result<Query, String> {
                 budget: Some(number("budget", DEFAULT_SEARCH_BUDGET)?),
                 project: text("project")?,
                 exclude: exclude()?,
+            },
+        },
+        "context" => Query::Context {
+            options: ContextOptions {
+                folder: text("folder")?.unwrap_or_else(|| DEFAULT_CONTEXT_FOLDER.to_owned()),
+                budget: number("budget", DEFAULT_CONTEXT_BUDGET)?,
             },
         },
         "read" => Query::Read {

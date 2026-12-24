@@ -1,7 +1,7 @@
 //! Command-line parsing.
 
-use crate::commands::{DEFAULT_SEARCH_BUDGET, DEFAULT_SEARCH_LIMIT, Query};
-use openobsidian_engine::SearchOptions;
+use crate::commands::{DEFAULT_CONTEXT_BUDGET, DEFAULT_SEARCH_BUDGET, DEFAULT_SEARCH_LIMIT, Query};
+use openobsidian_engine::{ContextOptions, DEFAULT_CONTEXT_FOLDER, SearchOptions};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -14,6 +14,9 @@ Commands:
     [--budget <chars>]            most characters of passage text (default 8000)
     [--project <name>]            leave out notes of other projects
     [--exclude <path>]...         leave out a file or folder
+  context                       Print rules, open threads and the last handoff; options:
+    [--folder <dir>]              vault folder of the three notes (default agent)
+    [--budget <chars>]            most characters of note text (default 8000)
   read <path>                   Print one file
   backlinks <path>              List notes linking to a file
   tags [tag]                    Count tags, or list the notes with one tag
@@ -43,6 +46,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     let mut limit = None;
     let mut budget = None;
     let mut project = None;
+    let mut folder = None;
     let mut exclude = Vec::new();
     let mut positional = Vec::new();
     let mut options_ended = false;
@@ -75,15 +79,15 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
                     }
                     continue;
                 }
-                Some(option @ ("--project" | "--exclude")) => {
+                Some(option @ ("--project" | "--exclude" | "--folder")) => {
                     let value = arguments
                         .next()
                         .and_then(|value| value.into_string().ok())
                         .ok_or_else(|| format!("{option} needs a value"))?;
-                    if option == "--project" {
-                        project = Some(value);
-                    } else {
-                        exclude.push(value);
+                    match option {
+                        "--project" => project = Some(value),
+                        "--folder" => folder = Some(value),
+                        _ => exclude.push(value),
                     }
                     continue;
                 }
@@ -102,9 +106,15 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
 
     let mut positional = positional.into_iter();
     let command = positional.next().ok_or("missing command")?;
-    let narrowed = limit.is_some() || budget.is_some() || project.is_some() || !exclude.is_empty();
+    let narrowed = limit.is_some() || project.is_some() || !exclude.is_empty();
     if narrowed && command != "search" {
-        return Err("--limit, --budget, --project and --exclude only apply to search".to_owned());
+        return Err("--limit, --project and --exclude only apply to search".to_owned());
+    }
+    if budget.is_some() && !matches!(command.as_str(), "search" | "context") {
+        return Err("--budget only applies to search and context".to_owned());
+    }
+    if folder.is_some() && command != "context" {
+        return Err("--folder only applies to context".to_owned());
     }
     if command == "mcp" {
         if json {
@@ -130,6 +140,12 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
                 budget: Some(budget.unwrap_or(DEFAULT_SEARCH_BUDGET)),
                 project,
                 exclude,
+            },
+        },
+        "context" => Query::Context {
+            options: ContextOptions {
+                folder: folder.unwrap_or_else(|| DEFAULT_CONTEXT_FOLDER.to_owned()),
+                budget: budget.unwrap_or(DEFAULT_CONTEXT_BUDGET),
             },
         },
         "read" => Query::Read { path: operand()? },
@@ -216,6 +232,9 @@ mod tests {
             &["read", "a.md", "b.md", "--vault", "v"],
             &["tags", "--limit", "1", "--vault", "v"],
             &["read", "a.md", "--budget", "1", "--vault", "v"],
+            &["search", "a", "--folder", "f", "--vault", "v"],
+            &["context", "--limit", "1", "--vault", "v"],
+            &["context", "extra", "--vault", "v"],
             &["search", "a", "--budget", "-1", "--vault", "v"],
             &["write", "a.md", "--vault", "v"],
             &["tags", "--force", "--vault", "v"],
