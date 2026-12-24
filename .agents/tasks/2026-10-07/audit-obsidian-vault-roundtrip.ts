@@ -15120,12 +15120,13 @@ async function clickLinuxCanvasTextEditButtonFromCiGeometry(
   const windowHeight = Number(execFileSync("xdotool", ["getwindowgeometry", "--shell", windowId], {encoding: "utf8"})
     .match(/^HEIGHT=(\d+)$/m)?.[1] ?? NaN);
   for (let attempt = 0; attempt < 10 && bounds.bottom * bounds.pixelsPerPoint > windowHeight; attempt += 1) {
-    const beforeScroll = (await readFile(diagnosticLogPath, "utf8").catch(() => ""))
+    await scrollOpenObsidianInspector(child, windowId, -2);
+    // Count lines only once scrolling has finished, so the bounds read next are the settled ones.
+    const afterScroll = (await readFile(diagnosticLogPath, "utf8").catch(() => ""))
       .split(/\r?\n/)
       .filter((line) => line.trim().length > 0).length;
-    await scrollOpenObsidianInspector(child, windowId, -2);
     xdotool("mousemove", "--sync", "--window", windowId, "1", "1");
-    bounds = await readOpenObsidianCiButtonBounds(controlName, diagnosticPrefix, undefined, diagnosticLogPath, beforeScroll);
+    bounds = await readOpenObsidianCiButtonBounds(controlName, diagnosticPrefix, undefined, diagnosticLogPath, afterScroll);
   }
   if (!(bounds.bottom * bounds.pixelsPerPoint <= windowHeight)) {
     throw new Error(`${controlName} stayed outside the OpenObsidian window after scrolling: ${bounds.diagnostic}`);
@@ -15162,12 +15163,13 @@ async function clickMacOsCanvasTextEditButtonFromCiGeometry(
   );
   const isBelowWindow = () => macOSRunnerTitlebarHeightPoints + bounds.bottom > window.height;
   for (let attempt = 0; attempt < 10 && isBelowWindow(); attempt += 1) {
-    const beforeScroll = (await readFile(diagnosticLogPath, "utf8").catch(() => ""))
+    await scrollOpenObsidianInspector(child, "", -2);
+    // Count lines only once scrolling has finished, so the bounds read next are the settled ones.
+    const afterScroll = (await readFile(diagnosticLogPath, "utf8").catch(() => ""))
       .split(/\r?\n/)
       .filter((line) => line.trim().length > 0).length;
-    await scrollOpenObsidianInspector(child, "", -2);
     await postMacOsPointerEvent(window.x + 5, window.y + macOSRunnerTitlebarHeightPoints + 5, false);
-    bounds = await readOpenObsidianCiButtonBounds(controlName, diagnosticPrefix, undefined, diagnosticLogPath, beforeScroll);
+    bounds = await readOpenObsidianCiButtonBounds(controlName, diagnosticPrefix, undefined, diagnosticLogPath, afterScroll);
   }
   if (isBelowWindow()) {
     throw new Error(`${controlName} stayed outside the OpenObsidian window after scrolling: ${bounds.diagnostic}`);
