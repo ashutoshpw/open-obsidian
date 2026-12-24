@@ -155,6 +155,16 @@ impl VaultReader {
     /// deepest existing folder is checked in its canonical form, so an alias of a hidden folder
     /// is refused, as is a symlink on the way.
     pub(crate) fn new_file_path(&self, relative_path: &str) -> Result<String, VaultReaderError> {
+        self.unused_file_path(relative_path)?
+            .ok_or_else(|| VaultReaderError::Refused(relative_path.to_owned()))
+    }
+
+    /// Like [`Self::new_file_path`], but `None` when something is already at the path. A path
+    /// that is refused is refused before the disk says whether anything is there.
+    pub(crate) fn unused_file_path(
+        &self,
+        relative_path: &str,
+    ) -> Result<Option<String>, VaultReaderError> {
         let refused = || VaultReaderError::Refused(relative_path.to_owned());
         let mut names = Vec::new();
         for component in Path::new(&relative_path.replace('\\', "/")).components() {
@@ -173,6 +183,7 @@ impl VaultReader {
             let next = existing.join(&names[depth]);
             match fs::symlink_metadata(&next) {
                 Ok(metadata) if metadata.is_dir() => existing = next,
+                Ok(metadata) if metadata.is_file() && depth + 1 == names.len() => return Ok(None),
                 Ok(_) => return Err(refused()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
                 Err(error) => return Err(error.into()),
@@ -185,10 +196,10 @@ impl VaultReader {
             .map_err(|_| refused())?
             .to_path_buf();
         relative.extend(&names[depth..]);
-        if depth == names.len() || is_hidden_from_clients(&relative) {
+        if is_hidden_from_clients(&relative) {
             return Err(refused());
         }
-        Ok(slash_path(&relative))
+        Ok((depth < names.len()).then(|| slash_path(&relative)))
     }
 
     /// Checks a folder that need not exist and returns it as a path prefix.

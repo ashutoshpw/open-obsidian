@@ -536,16 +536,16 @@ fn edit(reader: &VaultReader, request: EditRequest) -> Result<ProposedChange, Pr
         return Err(invalid(format!("the new text of {path} is too large")));
     }
     let (path, base_content) = match &request.revision {
-        None => {
-            if !reader.is_missing(&path) {
+        None => match reader.unused_file_path(&path)? {
+            Some(target) => (target, String::new()),
+            None => {
                 // Refuses a hidden path before saying anything about it.
                 reader.resolve(&path)?;
                 return Err(invalid(format!(
                     "{path} exists; give the revision you read to change it"
                 )));
             }
-            (reader.new_file_path(&path)?, String::new())
-        }
+        },
         Some(revision) => {
             let note = reader.read(&path)?;
             if note.revision_sha256 != *revision {

@@ -372,6 +372,20 @@ fn frontmatter_is_neither_a_task_nor_the_start_of_a_code_fence() {
 }
 
 #[test]
+fn creating_outside_the_vault_is_refused_alike_whether_the_file_exists() {
+    let temp = TempTree::new(&[]);
+    fs::write(temp.0.join("outside.md"), "secret\n").unwrap();
+    let absolute = temp.0.join("outside.md").to_string_lossy().into_owned();
+    let message = |path: &str| {
+        let error = temp.edit(&[(path, None, "x\n")]).unwrap_err();
+        error.to_string().replace(path, "PATH")
+    };
+    let missing = message("../missing.md");
+    assert_eq!(message("../outside.md"), missing);
+    assert_eq!(message(&absolute), missing);
+}
+
+#[test]
 fn only_the_newest_decided_proposals_are_kept() {
     let temp = TempTree::new(&[]);
     let queue = temp.queue();
