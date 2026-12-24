@@ -43,6 +43,8 @@ pub struct Passage {
     pub score: f64,
     /// True when the budget cut the passage short; read the file for the rest.
     pub clipped: bool,
+    /// `Some("untrusted")` when the note's `trust` property says so, as a capture's does.
+    pub trust: Option<&'static str>,
 }
 
 /// Passages found, and what the caller should know about the vault's metadata.

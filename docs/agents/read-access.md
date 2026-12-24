@@ -32,6 +32,9 @@ are not searched.
 Each result cites the path, the note revision (SHA-256) and its first and last line. In plain
 output the citation is on its own line and the passage is indented by two spaces.
 
+A hit from a note whose `trust` property is `untrusted`, as a capture's is, has
+`"trust": "untrusted"` (otherwise `null`), and `(untrusted)` after its citation in plain output.
+
 - `--limit` is the most passages returned (default 20).
 - `--budget` is the most characters of passage text returned (default 8000). The passage that
   would exceed it is cut and marked `clipped`, and lower-ranked ones are dropped. The heading

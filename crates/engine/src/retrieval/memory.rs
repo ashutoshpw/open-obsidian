@@ -12,6 +12,8 @@ pub(super) struct Note<'a> {
     pub body_line: usize,
     /// `title`, `aliases` and `tags` values.
     pub labels: Vec<String>,
+    /// The `trust` property says `untrusted`.
+    pub untrusted: bool,
     retired: bool,
     private: bool,
     projects: Vec<String>,
@@ -80,6 +82,7 @@ fn parse(source: &ReaderNote) -> Note<'_> {
         source,
         body_line: 0,
         labels: Vec::new(),
+        untrusted: false,
         retired: false,
         private: false,
         projects: Vec::new(),
@@ -115,6 +118,14 @@ fn parse(source: &ReaderNote) -> Note<'_> {
         .frontmatter_properties()
         .iter()
         .any(|property| hides_by_source(&source.content, bounds.content.end, property));
+    // Read from the source too, so the label stays when the YAML cannot be projected.
+    note.untrusted = markdown.frontmatter_properties().iter().any(|property| {
+        property.key.eq_ignore_ascii_case("trust")
+            && source
+                .content
+                .get(property.value_span.start..property.value_span.end)
+                .is_some_and(|value| value.to_lowercase().contains("untrusted"))
+    });
     for entry in markdown.parse_frontmatter_yaml().entries {
         let mut values = Vec::new();
         strings(&entry.value, &mut values);
@@ -132,6 +143,7 @@ fn parse(source: &ReaderNote) -> Note<'_> {
                 .projects
                 .extend(values.iter().map(|value| value.trim().to_lowercase())),
             "supersedes" => note.supersedes.extend(values),
+            "trust" => note.untrusted |= has(&["untrusted"]),
             "title" | "aliases" | "tags" => note.labels.extend(values),
             _ => {}
         }

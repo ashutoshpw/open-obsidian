@@ -19,6 +19,7 @@ pub(super) struct Document {
     pub line_end: usize,
     pub text: String,
     pub terms: Vec<String>,
+    pub untrusted: bool,
 }
 
 struct Section<'a> {
@@ -85,6 +86,7 @@ pub(super) fn split(note: &Note<'_>) -> Vec<Document> {
             line_end: section.first + end + 1,
             text,
             terms,
+            untrusted: note.untrusted,
         });
     }
     if documents.is_empty() {
@@ -96,6 +98,7 @@ pub(super) fn split(note: &Note<'_>) -> Vec<Document> {
             line_end: 1,
             text: String::new(),
             terms: title_terms,
+            untrusted: note.untrusted,
         });
     }
     // Names declared in frontmatter lead to the start of the note.

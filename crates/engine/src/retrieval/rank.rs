@@ -68,6 +68,7 @@ pub(super) fn rank(documents: Vec<Document>, query: &str) -> Vec<Passage> {
             text: document.text,
             score,
             clipped: false,
+            trust: document.untrusted.then_some("untrusted"),
         })
         .collect();
     passages.sort_by(|left, right| {

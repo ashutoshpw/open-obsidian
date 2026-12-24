@@ -39,5 +39,6 @@ A capture is a [proposed change](proposed-changes.md): a new note named by the U
 `inbox/2026-12-24-101112-345.md`, which exists only after you accept it in the app. Its
 frontmatter records `captured`, `trust: untrusted` and the `source` if one was given.
 
-`trust: untrusted` is a label for people and agents. Search does not treat such a note
-differently: once accepted, it is found and read like any other note.
+`trust: untrusted` is a label for people and agents. Once accepted, such a note is found, ranked
+and read like any other note; search results only carry the label along (see
+[read-access.md](read-access.md#search)).

@@ -79,6 +79,7 @@ pub fn run(reader: &VaultReader, query: &Query) -> Result<Value, VaultReaderErro
                         "line_end": passage.line_end,
                         "score": passage.score,
                         "clipped": passage.clipped,
+                        "trust": passage.trust,
                         "text": passage.text,
                     })
                 })
@@ -198,8 +199,13 @@ fn passage_text(hit: &Value) -> String {
     } else {
         ""
     };
+    let trust = if hit["trust"] == "untrusted" {
+        " (untrusted)"
+    } else {
+        ""
+    };
     let mut output = format!(
-        "{}:{}-{}{clipped}\n",
+        "{}:{}-{}{clipped}{trust}\n",
         hit["path"].as_str().unwrap_or_default(),
         hit["line_start"],
         hit["line_end"],

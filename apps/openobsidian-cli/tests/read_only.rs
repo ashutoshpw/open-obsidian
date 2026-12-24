@@ -142,6 +142,30 @@ fn commands_answer_without_changing_the_vault() {
 }
 
 #[test]
+fn search_hits_keep_the_untrusted_label_of_a_note() {
+    let vault = TempVault::new();
+    fs::write(
+        vault.0.join("clip.md"),
+        "---\ntrust: untrusted\nsource: \"a \\\"web\\\" page\"\n---\n\nzebra\n",
+    )
+    .unwrap();
+
+    assert_eq!(
+        vault.stdout(&["search", "zebra"]),
+        "clip.md:6-6 (untrusted)\n  zebra\n"
+    );
+    let hit = |query: &str| -> Value {
+        let text = vault.stdout(&["search", query, "--json"]);
+        serde_json::from_str::<Value>(&text).unwrap()["hits"][0].clone()
+    };
+    assert_eq!(hit("zebra")["trust"], "untrusted");
+    assert_eq!(hit("rollout")["trust"], Value::Null);
+    let replies = vault.mcp(&[call(1, "search", json!({"query": "zebra"}))]);
+    let found: Value = serde_json::from_str(tool_text(&replies[0])).unwrap();
+    assert_eq!(found["hits"][0]["trust"], "untrusted");
+}
+
+#[test]
 fn doctor_reports_findings_as_text_json_and_mcp() {
     let vault = TempVault::new();
     fs::write(vault.0.join("todo.md"), "- [ ] see [[gone]]\n").unwrap();
