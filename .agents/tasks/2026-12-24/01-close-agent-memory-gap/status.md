@@ -1,6 +1,6 @@
 # Status
 
-- **State:** in-progress (M6)
+- **State:** M6 partly done; Obsidian round-trip still red
 - **Updated:** 2026-12-24
 
 ## Notes
@@ -29,3 +29,7 @@
   replay, the lost-sentinel one only read from the CI log. The round-trip fixture now holds the bytes
   whose hash CI reported after reopen; only CI can show Obsidian keeps them. The 2026-10-07
   `inventory.json` was not updated: that folder is not to be edited.
+- 2026-12-24: M6 pushed at `6a6e5a4`. Rust CI passed on all OSes, including macOS first time. The round-trip no
+  longer fails on `appearance.json` but still fails as it did on the `bbcf953` baseline: Linux and macOS cannot
+  find the "Refresh note list" control (accessibility and OCR), and Windows times out waiting for watcher
+  refreshes to settle. M6 stays unticked.
