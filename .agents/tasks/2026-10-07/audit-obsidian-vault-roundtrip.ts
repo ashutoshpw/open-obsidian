@@ -20305,6 +20305,9 @@ async function replaceLinuxOpenObsidianTextInputWithKeyboard(
         }
       } else {
         xdotool("click", "--clearmodifiers", "1");
+        // egui moves focus when it processes the click. Keys sent in that same frame still reach the
+        // previously focused field, so let the click land before typing.
+        await delay(300);
       }
       if (diagnosticField) {
         const canaryClickOnlyBaseline = safetyTracker?.expectedAbortCanary === true;
