@@ -1607,20 +1607,25 @@ async function waitForDeferredVaultRefreshHandoff(
   const handoff = await waitFor(
     `the first safe-frame refresh handoff for deferred request ${pendingRequestId}`,
     async () => {
-      const [diagnostics, state] = await Promise.all([
-        readOpenObsidianRefreshDiagnostics(logPath),
-        readVaultReconciliationState(logPath, pendingRequestId),
-      ]);
-      const matchingRequests = diagnostics.requests.filter((request) => request.requestId === pendingRequestId);
-      if (matchingRequests.length !== 1 || !state) return null;
-      const request = matchingRequests[0]!;
-      const safeHandoff = state.pendingRequestId === pendingRequestId
+      const diagnostics = await readOpenObsidianRefreshDiagnostics(logPath);
+      const deferredSince = (await readVaultReconciliationStateEvents(logPath))
+        .find((event) => event.pendingRequestId === pendingRequestId && event.rescanPending);
+      if (!deferredSince) return null;
+      const request = diagnostics.requests.find((item) => item.line > deferredSince.line);
+      if (!request || request.source !== "watcher_reconciliation") return null;
+      // The watcher reports the external note while the timer's refresh is still deferred, and the app then
+      // carries the same pending refresh under the watcher's request ID. Both triggers must be on it.
+      const triggers = (request.triggerSources ?? "").split("+");
+      if (!triggers.includes("periodic_timer")
+        || (request.requestId !== pendingRequestId && !triggers.includes("filesystem_watcher"))) return null;
+      const state = await readVaultReconciliationState(logPath, request.requestId, request.line);
+      if (!state) return null;
+      const safeHandoff = state.pendingRequestId === request.requestId
         && state.safeToRefresh && state.rescanPending
         && !state.canvasPathFocused && !state.canvasTextCardIdFocused
         && !state.snapshotLeaseActive && !state.sourceOperationReceiverBusy
-        && !state.refreshReceiver && !state.snapshotProbeReceiver && state.frameNr === request.frameNr
-        && state.line < request.line && state.triggerSources.includes("periodic_timer");
-      if (!safeHandoff || request.source !== "watcher_reconciliation") return null;
+        && !state.refreshReceiver && !state.snapshotProbeReceiver && state.frameNr === request.frameNr;
+      if (!safeHandoff) return null;
       return {request, state};
     },
     (value) => value !== null,
@@ -1628,20 +1633,21 @@ async function waitForDeferredVaultRefreshHandoff(
   );
   if (!handoff) throw new Error(`Deferred reconciliation request ${pendingRequestId} never reached its first safe refresh frame`);
 
-  const handoffValue = handoff as {request: {line: number; frameNr: number | null}; state: VaultReconciliationStateObservation};
+  const handoffValue = handoff as {request: {requestId: string; line: number; frameNr: number | null}; state: VaultReconciliationStateObservation};
+  const refreshRequestId = handoffValue.request.requestId;
   const result = await waitFor(
     `the single deferred refresh result for request ${pendingRequestId}`,
     async () => {
       const diagnostics = await readOpenObsidianRefreshDiagnostics(logPath);
       const requestsFromHandoff = diagnostics.requests.filter((item) => item.line >= handoffValue.request.line);
       const resultsFromHandoff = diagnostics.consumedResults.filter((item) => item.line >= handoffValue.request.line);
-      if (requestsFromHandoff.length > 1 || requestsFromHandoff.some((item) => item.requestId !== pendingRequestId)) {
+      if (requestsFromHandoff.length > 1 || requestsFromHandoff.some((item) => item.requestId !== refreshRequestId)) {
         throw new Error(`Deferred reconciliation ${pendingRequestId} started an additional or uncorrelated refresh request: ${JSON.stringify(requestsFromHandoff)}`);
       }
-      if (resultsFromHandoff.length > 1 || resultsFromHandoff.some((item) => item.requestId !== pendingRequestId)) {
+      if (resultsFromHandoff.length > 1 || resultsFromHandoff.some((item) => item.requestId !== refreshRequestId)) {
         throw new Error(`Deferred reconciliation ${pendingRequestId} produced an additional or uncorrelated refresh result: ${JSON.stringify(resultsFromHandoff)}`);
       }
-      const matchingResults = diagnostics.consumedResults.filter((item) => item.requestId === pendingRequestId);
+      const matchingResults = diagnostics.consumedResults.filter((item) => item.requestId === refreshRequestId);
       if (matchingResults.length !== 1) return null;
       const consumed = matchingResults[0]!;
       if (consumed.line <= handoffValue.request.line || !consumed.succeeded
@@ -1658,11 +1664,12 @@ async function waitForDeferredVaultRefreshHandoff(
   const exactlyOneRefresh = await assertSingleDeferredVaultRefresh(
     logPath,
     handoffValue.request.line,
-    pendingRequestId,
+    refreshRequestId,
     resultValue.line,
   );
   return {
-    request_id: pendingRequestId,
+    request_id: refreshRequestId,
+    deferred_request_id: pendingRequestId,
     handoff: handoffValue,
     result,
     exactly_one_refresh: exactlyOneRefresh,
@@ -2698,12 +2705,17 @@ type VaultReconciliationStateObservation = {
 async function readVaultReconciliationState(
   logPath: string,
   requestId: string,
+  // Set to read the last state before this line that had requestId pending, whichever notification logged it.
+  pendingBeforeLine?: number,
 ): Promise<VaultReconciliationStateObservation | null> {
   const log = await readFile(logPath, "utf8").catch(() => "");
   const lines = log.split(/\r?\n/);
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const value = lines[index] ?? "";
-    if (!value.startsWith(`OpenObsidian CI vault reconciliation state: request_id=${requestId}, `)) continue;
+    if (pendingBeforeLine === undefined) {
+      if (!value.startsWith(`OpenObsidian CI vault reconciliation state: request_id=${requestId}, `)) continue;
+    } else if (index >= pendingBeforeLine || !value.startsWith("OpenObsidian CI vault reconciliation state: ")
+      || !value.includes(` pending_request_id=${requestId}, `)) continue;
     const pendingRequestId = value.match(/\bpending_request_id=([^,\s]+)/)?.[1];
     const frameNr = value.match(/\bframe_nr=(\d+)/)?.[1];
     const triggerSources = value.match(/\btrigger_sources=([^,\s]+)/)?.[1];
@@ -24736,7 +24748,7 @@ async function runOpenObsidianCanvasTextEdit(
       expectedEframeAppRonPath,
       eframeInspectionEvidence,
     );
-    if (process.platform === "darwin" || process.platform === "win32") {
+    {
       const journalPath = `${canvasManagedMarkerPaths(appDataRoot, managedUserDataRoot, selectedVaultRoot).vaultDirectory}/journal.jsonl`;
       const journalEntry = canvasSnapshotEntry(appDataBeforeFieldInput, journalPath);
       if (journalEntry) {
@@ -24968,8 +24980,9 @@ async function runOpenObsidianCanvasTextEdit(
     const postRefreshSession = await waitFor(
       "the open session to include the external note after the deferred reconciliation",
       async () => {
-        const text = await readFile(logPath, "utf8").catch(() => "");
-        return text.includes(`OpenObsidian CI vault refresh result consumed: request_id=${pendingRefreshRequestId}, succeeded=true, entries=${initialMarkdownCount + 1}`)
+        const diagnostics = await readOpenObsidianRefreshDiagnostics(logPath);
+        return diagnostics.consumedResults.some((item) => item.requestId === reconciliationHandoff.request_id
+          && item.succeeded && item.entries === initialMarkdownCount + 1)
           ? true
           : null;
       },
@@ -25002,41 +25015,36 @@ async function runOpenObsidianCanvasTextEdit(
       || countMarkdownFiles(afterSave) !== countMarkdownFiles(afterDraft)) {
       throw new Error("Saving the native Canvas text card created or changed a Markdown note");
     }
-    if (process.platform === "darwin" || process.platform === "win32") {
-      const acceptedSave = await waitForCanvasWriteTransaction(
-        appDataBeforeFieldInput,
-        canvasJournalBaselineBytes,
-        appDataRoot,
-        managedUserDataRoot,
-        canonicalManagedUserDataRoot,
-        selectedVaultRoot,
-        canvasPath,
-        canvasBytesBefore,
-        savedCanvasBytes,
-      );
-      appDataSnapshotAfterAcceptedSave = acceptedSave.snapshot;
-      editReport.app_data_snapshot_after_explicit_save = acceptedSave.snapshot;
-      editReport.app_data_changes_for_accepted_write_transaction = changedPaths(appDataBeforeFieldInput, acceptedSave.snapshot);
-      editReport.app_data_canvas_write_transaction = acceptedSave.transaction;
-      await validateCanvasManagedMarkerSnapshot(
-        appDataRoot,
-        managedUserDataRoot,
-        selectedVaultRoot,
-        acceptedSave.snapshot,
-        `${process.platform} Canvas app-data after exact committed write transaction`,
-      );
-      await validateCanvasEframeFiles(
-        appDataRoot,
-        acceptedSave.snapshot,
-        `${process.platform} Canvas app-data after exact committed write transaction`,
-        forbiddenAppDataPaths,
-        expectedEframeAppRonPath,
-        eframeInspectionEvidence,
-      );
-    } else {
-      appDataSnapshotAfterAcceptedSave = await assertAppDataMatchesPostPickerBaseline("after-explicit-save");
-      editReport.app_data_snapshot_after_explicit_save = appDataSnapshotAfterAcceptedSave;
-    }
+    const acceptedSave = await waitForCanvasWriteTransaction(
+      appDataBeforeFieldInput,
+      canvasJournalBaselineBytes,
+      appDataRoot,
+      managedUserDataRoot,
+      canonicalManagedUserDataRoot,
+      selectedVaultRoot,
+      canvasPath,
+      canvasBytesBefore,
+      savedCanvasBytes,
+    );
+    appDataSnapshotAfterAcceptedSave = acceptedSave.snapshot;
+    editReport.app_data_snapshot_after_explicit_save = acceptedSave.snapshot;
+    editReport.app_data_changes_for_accepted_write_transaction = changedPaths(appDataBeforeFieldInput, acceptedSave.snapshot);
+    editReport.app_data_canvas_write_transaction = acceptedSave.transaction;
+    await validateCanvasManagedMarkerSnapshot(
+      appDataRoot,
+      managedUserDataRoot,
+      selectedVaultRoot,
+      acceptedSave.snapshot,
+      `${process.platform} Canvas app-data after exact committed write transaction`,
+    );
+    await validateCanvasEframeFiles(
+      appDataRoot,
+      acceptedSave.snapshot,
+      `${process.platform} Canvas app-data after exact committed write transaction`,
+      forbiddenAppDataPaths,
+      expectedEframeAppRonPath,
+      eframeInspectionEvidence,
+    );
     const allNonTargetDataPreserved = isDeepStrictEqual(savedDocument, expectedEditedDocument)
       && expectedEditedDocument.nodes.some((node) => node.id === "file-1")
       && expectedEditedDocument.nodes.some((node) => node.id === "group-1")
@@ -25084,36 +25092,30 @@ async function runOpenObsidianCanvasTextEdit(
     await delay(1_000);
     await stopProcess(child);
     child = undefined;
-    let appDataAfterClose: SnapshotEntry[];
-    if (process.platform === "darwin" || process.platform === "win32") {
-      appDataAfterClose = await snapshotTree(appDataRoot);
-      appDataSnapshotAfterClose = appDataAfterClose;
-      if (!appDataSnapshotAfterAcceptedSave) {
-        throw new Error("Canvas accepted post-save app-data snapshot was missing before process-close comparison");
-      }
-      const closeChanges = changedPaths(appDataSnapshotAfterAcceptedSave, appDataAfterClose);
-      if (closeChanges.length > 0) {
-        throw new Error(`${process.platform} Canvas app data changed after the validated committed write transaction and process close: ${JSON.stringify(closeChanges).slice(0, 6_000)}`);
-      }
-      await validateCanvasManagedMarkerSnapshot(
-        appDataRoot,
-        managedUserDataRoot,
-        selectedVaultRoot,
-        appDataAfterClose,
-        `${process.platform} Canvas app-data after process close`,
-      );
-      await validateCanvasEframeFiles(
-        appDataRoot,
-        appDataAfterClose,
-        `${process.platform} Canvas app-data after process close`,
-        forbiddenAppDataPaths,
-        expectedEframeAppRonPath,
-        eframeInspectionEvidence,
-      );
-    } else {
-      appDataAfterClose = await assertAppDataMatchesPostPickerBaseline("after-process-close");
-      appDataSnapshotAfterClose = appDataAfterClose;
+    const appDataAfterClose = await snapshotTree(appDataRoot);
+    appDataSnapshotAfterClose = appDataAfterClose;
+    if (!appDataSnapshotAfterAcceptedSave) {
+      throw new Error("Canvas accepted post-save app-data snapshot was missing before process-close comparison");
     }
+    const closeChanges = changedPaths(appDataSnapshotAfterAcceptedSave, appDataAfterClose);
+    if (closeChanges.length > 0) {
+      throw new Error(`${process.platform} Canvas app data changed after the validated committed write transaction and process close: ${JSON.stringify(closeChanges).slice(0, 6_000)}`);
+    }
+    await validateCanvasManagedMarkerSnapshot(
+      appDataRoot,
+      managedUserDataRoot,
+      selectedVaultRoot,
+      appDataAfterClose,
+      `${process.platform} Canvas app-data after process close`,
+    );
+    await validateCanvasEframeFiles(
+      appDataRoot,
+      appDataAfterClose,
+      `${process.platform} Canvas app-data after process close`,
+      forbiddenAppDataPaths,
+      expectedEframeAppRonPath,
+      eframeInspectionEvidence,
+    );
     if (process.platform === "darwin") {
       const closeInspection = eframeInspectionEvidence.at(-1);
       const appRonInspection = closeInspection?.checked_files.find((entry) => entry.path === expectedEframeAppRonPath);
