@@ -2791,19 +2791,27 @@ async function assertSingleDeferredVaultRefresh(
     ]);
     const requests = diagnostics.requests.filter((request) => request.line >= requestLine);
     const results = diagnostics.consumedResults.filter((result) => result.line >= requestLine);
-    const additionalPendingState = states.find((state) => state.line > requestLine && state.rescanPending);
     if (requests.length !== 1 || requests[0]?.requestId !== requestId) {
       throw new Error(`Deferred reconciliation ${requestId} started an additional or uncorrelated refresh request: ${JSON.stringify(requests)}`);
     }
     if (results.length !== 1 || results[0]?.requestId !== requestId || results[0].line !== resultLine) {
       throw new Error(`Deferred reconciliation ${requestId} produced an additional or uncorrelated refresh result: ${JSON.stringify(results)}`);
     }
-    if (additionalPendingState) {
-      throw new Error(`A second reconciliation became pending after deferred request ${requestId}: ${JSON.stringify(additionalPendingState)}`);
-    }
     assertVaultSnapshotProbeCorrelation(diagnostics);
     sampleCount += 1;
     await new Promise((resolvePromise) => setTimeout(resolvePromise, Math.min(100, Math.max(1, deadline - Date.now()))));
+  }
+  // A late event for the already-reconciled change may leave a check pending. It is acceptable only when
+  // the app's snapshot probe then finds the vault unchanged; a second refresh already failed above.
+  const [diagnostics, states] = await Promise.all([
+    readOpenObsidianRefreshDiagnostics(logPath),
+    readVaultReconciliationStateEvents(logPath),
+  ]);
+  const unresolvedPendingState = states.find((state) => state.line > requestLine && state.rescanPending
+    && !diagnostics.snapshotProbes.some((probe) => probe.phase === "result"
+      && probe.requestId === state.pendingRequestId && probe.outcome === "unchanged"));
+  if (unresolvedPendingState) {
+    throw new Error(`A second reconciliation became pending after deferred request ${requestId}: ${JSON.stringify(unresolvedPendingState)}`);
   }
   return {
     request_count: 1,
@@ -14197,6 +14205,9 @@ function findOcrJoinedPhraseBoundsCandidates(tsv: string, phrase: string, minimu
         if (normalized.length > expected.length + maxEdits) break;
         const isExact = normalized === expected;
         if (!isExact && !editDistanceWithinLimit(normalized, expected, maxEdits)) continue;
+        // A stray mark such as a text cursor read as "|" adds no characters, so a match that only differs
+        // by one at either end would count the same text twice.
+        if (!/[a-z0-9]/i.test(words[start]!.text) || !/[a-z0-9]/i.test(words[end]!.text)) continue;
 
         const match = words.slice(start, end + 1);
         const left = Math.min(...match.map((word) => word.left));
