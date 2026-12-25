@@ -12669,18 +12669,27 @@ async function runLinuxCanvasAppDataWarmupCycle(
       `openobsidian-${cycleName}`,
     );
     const initialMarkdownCount = countMarkdownFiles(seedSnapshot);
+    const showsFixtureVault = (capture: {ocrText: string}): boolean => ocrTextContainsFuzzyPhrase(capture.ocrText, selectedVaultName, 1)
+      && new RegExp(`${initialMarkdownCount}\\s+Markdown files found`, "i").test(capture.ocrText);
     const opened = await waitFor(`OpenObsidian to render the fixture vault during warm-up cycle ${cycleNumber}`, async () => {
       await delay(750);
-      return await captureOpenObsidianScreenshot(window!.window_id, child, `openobsidian-${cycleName}-selected`);
-    }, (capture) => ocrTextContainsFuzzyPhrase(capture.ocrText, selectedVaultName, 1)
-      && new RegExp(`${initialMarkdownCount}\\s+Markdown files found`, "i").test(capture.ocrText), 30_000);
+      const capture = await captureOpenObsidianScreenshot(window!.window_id, child, `openobsidian-${cycleName}-selected`);
+      // A later cycle can restore the Inspector scrolled down to the editor an earlier cycle opened.
+      if (!showsFixtureVault(capture)) await scrollOpenObsidianInspector(child, window!.window_id, 30);
+      return capture;
+    }, showsFixtureVault, 30_000);
     if (!opened) throw new Error(`OpenObsidian did not render the fixture vault during warm-up cycle ${cycleNumber}`);
     await waitForOpenObsidianRefreshIdle(0, initialMarkdownCount, false, cycleLogPath);
-    await invokeNativeAccessibleControl(child, window.window_id, "Edit Canvas text card", undefined, true);
+    const showsCanvasEditor = (capture: {ocrText: string}): boolean => ocrTextContainsFuzzyPhrase(capture.ocrText, "Canvas edit path", 2)
+      && ocrTextContainsFuzzyPhrase(capture.ocrText, "Canvas edit text-card ID", 2);
+    // The editor's open state can also be restored; clicking its header then would close it.
+    const restored = await captureOpenObsidianScreenshot(window.window_id, child, `openobsidian-${cycleName}-idle`);
+    if (!showsCanvasEditor(restored)) {
+      await invokeNativeAccessibleControl(child, window.window_id, "Edit Canvas text card", undefined, true);
+    }
     const expandedForm = await waitFor(`OpenObsidian to expose the Canvas editor during warm-up cycle ${cycleNumber}`, async () => {
       return await captureOpenObsidianScreenshot(window!.window_id, child, `openobsidian-${cycleName}-expanded-form`);
-    }, (capture) => ocrTextContainsFuzzyPhrase(capture.ocrText, "Canvas edit path", 2)
-      && ocrTextContainsFuzzyPhrase(capture.ocrText, "Canvas edit text-card ID", 2), 30_000);
+    }, showsCanvasEditor, 30_000);
     if (!expandedForm) throw new Error(`OpenObsidian Canvas editor was not exposed during warm-up cycle ${cycleNumber}`);
     postSetup = await snapshotTree(appDataRoot);
     const startupChanges = changedPaths(preLaunch, postSetup);
@@ -14402,6 +14411,7 @@ async function clickVisibleOpenObsidianControl(
   controlName: string,
   accessibilityFailure: string,
   fallbackAnchorPhrase?: string,
+  layoutRetriesLeft = 3,
 ): Promise<string> {
   // The note-list controls sit at the top of the Inspector, which earlier steps may have scrolled away.
   if (controlName === "Refresh note list") {
@@ -14503,6 +14513,15 @@ async function clickVisibleOpenObsidianControl(
   let interaction: string;
 
   if (process.platform === "linux") {
+    // OCR takes seconds, and a background refresh can add a status line meanwhile and push the control
+    // down. Click only a window that still looks like the one that was read.
+    const pixelSignature = (path: string): string => execFileSync("identify", ["-format", "%#", path], {encoding: "utf8"}).trim();
+    const readSignature = pixelSignature(capture.windowPngPath);
+    const current = await captureOpenObsidianScreenshot(windowId, child, "openobsidian-control-target-before-click");
+    if (pixelSignature(current.windowPngPath) !== readSignature) {
+      if (layoutRetriesLeft === 0) throw new Error(`OpenObsidian kept changing while locating ${JSON.stringify(controlName)}`);
+      return await clickVisibleOpenObsidianControl(child, windowId, controlName, accessibilityFailure, fallbackAnchorPhrase, layoutRetriesLeft - 1);
+    }
     const geometry = execFileSync("xdotool", ["getwindowgeometry", "--shell", windowId], {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]});
     const read = (key: string): number => Number(geometry.match(new RegExp(`^${key}=(\\d+)$`, "m"))?.[1] ?? NaN);
     const width = read("WIDTH");
