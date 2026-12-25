@@ -2288,7 +2288,8 @@ async function readCanvasFocusTraceFrames(
 ): Promise<CanvasFocusTraceFrame[]> {
   const log = await readFile(logPath, "utf8").catch(() => "");
   const frames: CanvasFocusTraceFrame[] = [];
-  for (const [line, value] of log.split(/\r?\n/).entries()) {
+  // The app is still logging, so the text after the last newline can be half a line.
+  for (const [line, value] of log.slice(0, log.lastIndexOf("\n") + 1).split(/\r?\n/).entries()) {
     if (!value.includes("OpenObsidian CI canvas-text-edit-focus-trace: ")) continue;
     const readString = (name: string): string | null => value.match(new RegExp(`\\b${name}=([^,]+)`))?.[1]?.trim() ?? null;
     const readNumber = (name: string): number | null => {
