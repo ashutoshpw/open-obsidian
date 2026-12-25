@@ -4901,10 +4901,13 @@ impl OpenObsidianApp {
             .request_repaint_after(next_reconciliation.saturating_duration_since(now));
 
         let operation_busy = self.vault_reconciliation_busy();
+        // A deferred reconciliation can start on a frame with no watcher or timer notification, so
+        // that frame is logged as well.
         let should_log_state = std::env::var_os("OPENOBSIDIAN_CI_DIAGNOSTICS").is_some()
             && (state_changed
                 || trigger_observed
-                || self.canvas_focus_observation_request_id.is_some());
+                || self.canvas_focus_observation_request_id.is_some()
+                || (!operation_busy && self.vault_rescan_pending));
         if should_log_state {
             let request_id = self
                 .canvas_focus_observation_request_id
