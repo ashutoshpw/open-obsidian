@@ -1,7 +1,7 @@
 # Status
 
-- **State:** M6 partly done; Obsidian round-trip still red
-- **Updated:** 2026-12-24
+- **State:** M1-M6 done; all CI workflows green at `9ef6e80`
+- **Updated:** 2026-12-25
 
 ## Notes
 - `Obsidian vault round-trip acceptance` was already failing on the baseline `bbcf953` (egui accessibility and
@@ -40,3 +40,10 @@
   refresh to `vault-rescan-N`, while the script waits for the forced periodic request ID (seen in the Windows
   log of `1acc65d` and the Linux log of `cd8c971`). `1acc65d` also lets the text-entry helper accept any note count,
   still requiring a successful, stable refresh. Stopped after three attempts; M6 stays unticked.
+- 2026-12-25: CI run 51780669545 passed the Obsidian round-trip on Linux, macOS and Windows at `9ef6e80`,
+  with every other workflow green. One fully green run; earlier runs failed on timing-dependent steps, so
+  it may still flake. Vault byte comparisons were not loosened and no file is excluded. Harness changes that
+  accept more than before: text entry accepts any note count after a successful, stable refresh, and a late
+  watcher check is accepted when it reports the vault unchanged. Linux now also verifies the Canvas write
+  transaction. The app change is extra CI diagnostic logging (`b153a59`); the pinned Obsidian no longer
+  auto-updates during the test (`031321c`).
