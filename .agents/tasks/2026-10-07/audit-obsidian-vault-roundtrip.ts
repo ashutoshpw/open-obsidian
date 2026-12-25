@@ -22368,6 +22368,12 @@ async function replaceMacOSOpenObsidianTextInputWithKeyboard(
         attemptLayout.fieldCenter.y / attemptLayout.imageDimensions.height,
       );
       await delay(120);
+      // Launching the click takes long enough for a refresh to add its status line and move the field.
+      if (maximumPositionAttempts > 1
+        && openObsidianRefreshActivityChanged(refreshBeforeCapture, await readOpenObsidianRefreshDiagnostics(logPath))) {
+        lastPositionFailure = `vault refresh changed the form layout during the click of positioning attempt ${attempt}`;
+        continue;
+      }
       if (canvasTargetField !== null) {
         type CanvasClickDiagnostic = NonNullable<Awaited<ReturnType<typeof readCanvasTextEditFieldDiagnostic>>>;
         let clickPair: {
