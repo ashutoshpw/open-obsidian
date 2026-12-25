@@ -12946,6 +12946,20 @@ async function validateCanvasNoteCreationAppDataTransaction(
   };
 }
 
+// Obsidian downloads newer releases into its profile and runs them on the next launch, which would
+// replace the pinned version between the first-open and reopen sessions.
+async function disableObsidianUpdates(userDataDirectory: string): Promise<void> {
+  await mkdir(userDataDirectory, {recursive: true});
+  const settingsPath = join(userDataDirectory, "obsidian.json");
+  let settings: Record<string, unknown> = {};
+  try {
+    settings = JSON.parse(await readFile(settingsPath, "utf8")) as Record<string, unknown>;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  await writeFile(settingsPath, JSON.stringify({...settings, updateDisabled: true}));
+}
+
 async function createObsidianProfile(
   profileDirectory: string,
   port: number,
@@ -12972,6 +12986,7 @@ async function createObsidianProfile(
     // the native picker does not block automation with a missing-location dialog.
     await mkdir(join(homeRoot, "Desktop"), {recursive: true});
   }
+  await disableObsidianUpdates(join(profileDirectory, "user-data"));
   // Keep the GitHub-hosted macOS user's ephemeral login keychain available to Electron safeStorage.
   // Pointing HOME at a new temp directory produces a blocking "Keychain Not Found" native dialog.
   args.push(
